@@ -29,6 +29,7 @@ export interface FlowRun {
 }
 
 export interface MatchInformation {
+  eventId?: string;
   homeTeam: string;
   awayTeam: string;
   homeScore?: number;

@@ -31,6 +31,7 @@ function AppFrame() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/team/:teamName" element={<TeamPage />} />
+          <Route path="/match/:teamName" element={<TeamPage liveMatch />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>

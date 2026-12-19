@@ -5,9 +5,9 @@ import { MatchInformation } from "../components/MatchInformation";
 import { StreamList } from "../components/StreamList";
 import { useAppContext } from "../context/AppContext";
 import { useMatchInformation } from "../hooks/useMatchInformation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-export function TeamPage() {
+export function TeamPage({ liveMatch = false }: { liveMatch?: boolean }) {
   const { teamName = "" } = useParams();
   const { teams, getRun, startDiscovery, startPlayback, cancelActiveFlow } = useAppContext();
   const navigate = useNavigate();
@@ -20,7 +20,13 @@ export function TeamPage() {
   const playbackRunning = playbackRun?.status === "running" || playbackRun?.status === "connecting";
   const searchLabel = discoveryRun ? "Try again" : "Find streams";
 
-  if (!teamName || !isSaved) {
+  useEffect(() => {
+    if (liveMatch && teamName) {
+      startDiscovery(teamName);
+    }
+  }, [liveMatch, startDiscovery, teamName]);
+
+  if (!teamName || (!liveMatch && !isSaved)) {
     return (
       <main className="page not-found-page">
         <div className="not-found-icon"><CircleDot size={28} /></div>
@@ -44,7 +50,7 @@ export function TeamPage() {
         <div>
           <div className="welcome-label"><Radio size={14} /> MATCHDAY HUB</div>
           <h1>{teamName}</h1>
-          <p>Match information and streams in one place.</p>
+          <p>{liveMatch ? "Live match and streams in one place." : "Match information and streams in one place."}</p>
         </div>
         <div className="team-hero-right"><span className="hero-pip" /><span>FOLLOWING</span></div>
       </section>

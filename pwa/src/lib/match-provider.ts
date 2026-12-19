@@ -2,6 +2,7 @@ import type { MatchInformation } from "./types";
 
 export interface MatchInformationProvider {
   findMatch(teamName: string, signal?: AbortSignal): Promise<MatchInformation | null>;
+  findLiveGames(signal?: AbortSignal): Promise<MatchInformation[]>;
 }
 
 interface EspnTeam {
@@ -21,6 +22,7 @@ interface EspnCompetition {
 }
 
 interface EspnEvent {
+  id?: string;
   date?: string;
   competitions?: EspnCompetition[];
 }
@@ -55,21 +57,26 @@ function parseScore(score: string | undefined): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
-function matchFromEvent(event: EspnEvent, teamName: string): MatchInformation | null {
+function matchFromEvent(event: EspnEvent, teamName?: string): MatchInformation | null {
   const competition = event.competitions?.[0];
   const competitors = competition?.competitors;
   if (!competition || !competitors || competitors.length < 2) return null;
 
-  const matching = competitors.some(({ team }) =>
-    [team?.displayName, team?.name, team?.shortDisplayName]
-      .some((name) => teamNameMatches(name, teamName))
-  );
-  if (!matching) return null;
+  if (
+    teamName &&
+    !competitors.some(({ team }) =>
+      [team?.displayName, team?.name, team?.shortDisplayName]
+        .some((name) => teamNameMatches(name, teamName))
+    )
+  ) {
+    return null;
+  }
 
   const state = competition.status?.type?.state;
   const home = competitors.find((competitor) => competitor.homeAway === "home") || competitors[0];
   const away = competitors.find((competitor) => competitor.homeAway === "away") || competitors[1];
   return {
+    eventId: event.id,
     homeTeam: home.team?.displayName || "Home",
     awayTeam: away.team?.displayName || "Away",
     homeScore: parseScore(home.score ?? home.team?.score),
@@ -81,26 +88,32 @@ function matchFromEvent(event: EspnEvent, teamName: string): MatchInformation | 
   };
 }
 
+async function scoreboardEvents(
+  fetcher: ScoreboardFetch,
+  signal?: AbortSignal
+): Promise<EspnEvent[]> {
+  const responses = await Promise.allSettled(
+    LEAGUES.map(async (league) => {
+      const response = await fetcher(`${ESPN_BASE}/${league}/scoreboard`, { signal });
+      if (!response.ok) {
+        throw new Error(`Match provider returned HTTP ${response.status}.`);
+      }
+      return await response.json() as EspnScoreboard;
+    })
+  );
+  const failedCount = responses.filter((response) => response.status === "rejected").length;
+  if (failedCount === responses.length) {
+    throw new Error("Match information is temporarily unavailable.");
+  }
+  return responses.flatMap((response) =>
+    response.status === "fulfilled" ? response.value.events || [] : []
+  );
+}
+
 export function createEspnMatchProvider(fetcher: ScoreboardFetch = fetch): MatchInformationProvider {
   return {
     async findMatch(teamName, signal) {
-      const responses = await Promise.allSettled(
-        LEAGUES.map(async (league) => {
-          const response = await fetcher(`${ESPN_BASE}/${league}/scoreboard`, { signal });
-          if (!response.ok) {
-            throw new Error(`Match provider returned HTTP ${response.status}.`);
-          }
-          return await response.json() as EspnScoreboard;
-        })
-      );
-      const failedCount = responses.filter((response) => response.status === "rejected").length;
-      if (failedCount === responses.length) {
-        throw new Error("Match information is temporarily unavailable.");
-      }
-
-      const events = responses.flatMap((response) =>
-        response.status === "fulfilled" ? response.value.events || [] : []
-      );
+      const events = await scoreboardEvents(fetcher, signal);
       const matches = events
         .map((event) => matchFromEvent(event, teamName))
         .filter((match): match is MatchInformation => match !== null);
@@ -112,6 +125,23 @@ export function createEspnMatchProvider(fetcher: ScoreboardFetch = fetch): Match
         return new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime();
       });
       return matches[0] || null;
+    },
+    async findLiveGames(signal) {
+      const events = await scoreboardEvents(fetcher, signal);
+      const games = new Map<string, MatchInformation>();
+      for (const event of events) {
+        const match = matchFromEvent(event);
+        if (!match || match.status !== "live") continue;
+        const key = match.eventId || [
+          match.homeTeam,
+          match.awayTeam,
+          match.startTime || ""
+        ].join("|");
+        games.set(key, match);
+      }
+      return [...games.values()].sort((a, b) =>
+        new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime()
+      );
     }
   };
 }

@@ -2,22 +2,34 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowUpRight, CircleDot, Plus, Radio, ShieldCheck } from "lucide-react";
 import { AddTeamDialog } from "../components/AddTeamDialog";
+import { LiveGames } from "../components/LiveGames";
 import { TeamCard } from "../components/TeamCard";
 import { useAppContext } from "../context/AppContext";
+import { useLiveGames } from "../hooks/useLiveGames";
+import type { MatchInformation } from "../lib/types";
 
 export function teamPath(teamName: string): string {
   return `/team/${encodeURIComponent(teamName)}`;
 }
 
+export function liveMatchPath(teamName: string): string {
+  return `/match/${encodeURIComponent(teamName)}`;
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const { teams, teamError, addTeam, removeTeam, clearTeamError, startDiscovery, anyFlowRunning } = useAppContext();
+  const { games, status: liveGamesStatus } = useLiveGames();
   const [dialogOpen, setDialogOpen] = useState(false);
 
   function addNewTeam(name: string): boolean {
     const added = addTeam(name);
     if (added) clearTeamError();
     return added;
+  }
+
+  function openLiveGame(game: MatchInformation) {
+    navigate(liveMatchPath(game.homeTeam));
   }
 
   return (
@@ -41,6 +53,12 @@ export function HomePage() {
         </div>
         <div className="welcome-watermark">90</div>
       </section>
+
+      <LiveGames
+        games={games}
+        status={liveGamesStatus}
+        onSelect={openLiveGame}
+      />
 
       <div className="section-title-row">
         <div>
