@@ -1,0 +1,73 @@
+import re
+from pathlib import Path
+from pydantic import ValidationError
+import yaml
+
+from app.config import FLOW_DIRECTORY
+from app.models.flow import Flow
+
+
+class FlowLoadError(Exception):
+    pass
+
+
+def resolve_template(value: str, parameters: dict[str, str]) -> str:
+    pattern = re.compile(r"\{\{\s*([A-Za-z0-9_-]+)\s*\}\}")
+
+    def replace(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in parameters:
+            raise FlowLoadError(f"missing required flow parameter: {key}")
+        return parameters[key]
+
+    return pattern.sub(replace, value)
+
+
+def substitute_flow(flow: Flow, parameters: dict[str, str]) -> Flow:
+    raw = flow.model_dump()
+
+    def substitute(value):
+        if isinstance(value, str):
+            return resolve_template(value, parameters)
+        if isinstance(value, list):
+            return [substitute(item) for item in value]
+        if isinstance(value, dict):
+            return {key: substitute(item) for key, item in value.items()}
+        return value
+
+    return Flow.model_validate(substitute(raw))
+
+
+def list_flows(directory: Path = FLOW_DIRECTORY) -> list[dict]:
+    flows = []
+    for path in sorted(directory.glob("*.yaml")):
+        try:
+            flows.append({"name": path.stem, **flow_summary(load_flow(path.stem, directory))})
+        except Exception:
+            continue
+    return flows
+
+
+def flow_summary(flow: Flow) -> dict:
+    return {
+        "description": flow.description,
+        "operation_count": len(flow.operations),
+    }
+
+
+def load_flow(name: str, directory: Path = FLOW_DIRECTORY) -> Flow:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        raise FlowLoadError("invalid flow name")
+    path = directory / f"{name}.yaml"
+    if not path.is_file():
+        raise FlowLoadError("flow not found")
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise FlowLoadError("flow document must be a mapping")
+        raw["name"] = name
+        return Flow.model_validate(raw)
+    except ValidationError as exc:
+        raise FlowLoadError(f"invalid flow: {exc}") from exc
+    except yaml.YAMLError as exc:
+        raise FlowLoadError(f"invalid YAML: {exc}") from exc
