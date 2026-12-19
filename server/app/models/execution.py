@@ -27,6 +27,7 @@ class ExecutionState(BaseModel):
     navigation_events: list[str] = Field(default_factory=list)
     recovery_attempts: int = 0
     failure_reason: str | None = None
+    outputs: dict[str, object] = Field(default_factory=dict)
 
 
 def utcnow() -> datetime:

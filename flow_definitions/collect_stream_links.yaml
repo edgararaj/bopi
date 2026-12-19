@@ -1,0 +1,5 @@
+name: collect_stream_links
+description: Extract streaming channel links from the currently displayed event page.
+operations:
+  - action: collect_stream_links
+    output: stream_links

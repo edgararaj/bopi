@@ -36,6 +36,7 @@ flow name. Supported actions are:
 
 - `open`, `find`, `click`, `type`, `fill`, `select`
 - `press`, `scroll`, `unmute`, `mute`, `fullscreen`, `play_video`
+- `collect_stream_links`
 - `back`, `forward`, `reload`
 
 Example:
@@ -63,6 +64,30 @@ attempts playback, unmutes it, and requests native fullscreen. It uses the
 page's own media element and exposed source; it does not extract protected
 streams or bypass DRM. Sites that hide playback in inaccessible players may
 need a site-specific flow.
+
+`collect_stream_links` runs on the currently displayed event page. It reads
+visible links and buttons, matches channel/provider names (for example Canal,
+Sport TV, DAZN, ESPN, and Sky Sports), resolves URLs, and removes duplicates.
+It does not search for events, click controls, reveal hidden content, or navigate.
+
+```yaml
+- action: collect_stream_links
+  output: stream_links
+  debug: false
+```
+
+The output is available in the execution's `outputs.stream_links` object. It
+contains `links` (each containing `name`, resolved `url`, original `href`, and
+normalized visible `text`) and `count`. If no matching link is found, the result
+contains an empty `links` list and `count: 0`. The optional debug overlay marks
+detected links and exposes their names, destinations, and surrounding container
+metadata in the result.
+
+Detection uses a small case-insensitive set of common broadcaster/channel
+patterns. It does not identify events, infer arbitrary provider names, inspect
+hidden elements, or open links. Update the centralized patterns in
+`server/app/stream_detection/streaming_link_detector.py` if a legitimate
+broadcaster is not recognized.
 
 Template parameters use `{{ parameter_name }}` in any string field. For example:
 

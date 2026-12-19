@@ -4,9 +4,11 @@ operations:
   - action: open
     url: "https://pirlotv.la"
   - action: find
-    text: "Birming"
+    text: "Manchester"
     method: text
     click: true
+  - action: collect_stream_links
+    output: stream_links
   - action: find
     text: "Canal 6"
     method: text

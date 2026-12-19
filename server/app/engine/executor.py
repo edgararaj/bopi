@@ -1,4 +1,6 @@
 import asyncio
+import json
+import re
 import time
 from pathlib import Path
 from typing import Callable
@@ -12,6 +14,7 @@ from app.config import (
 from app.models.flow import Flow, Operation
 from app.browser.manager import BrowserManager
 from app.operations.registry import resolve_locator
+from app.stream_detection.streaming_link_detector import StreamingLinkDetector
 
 
 class OperationFailure(Exception):
@@ -23,10 +26,12 @@ class FlowExecutor:
         self.manager = manager
         self.log = log
         self.recovery_attempts = 0
+        self.outputs: dict[str, object] = {}
 
     async def execute(self, flow: Flow, state, cancel_event: asyncio.Event) -> None:
         start = time.monotonic()
         total_attempts = 0
+        self.outputs = state.outputs
 
         for index, operation in enumerate(flow.operations):
             state.current_operation_index = index
@@ -47,8 +52,9 @@ class FlowExecutor:
                     total_attempts += 1
                     status.attempts += 1
                     try:
-                        await self._execute_operation(operation)
-                        await self._verify_operation(operation)
+                        runtime_operation = self._resolve_runtime_operation(operation)
+                        await self._execute_operation(runtime_operation)
+                        await self._verify_operation(runtime_operation)
                         status.status = "completed"
                         state.completed_operations.append(index)
                         self.log(f"operation {index}: completed")
@@ -70,6 +76,14 @@ class FlowExecutor:
 
     async def _execute_operation(self, operation: Operation) -> None:
         page = await self.manager.ensure_page()
+
+        if operation.action == "collect_stream_links":
+            result = await StreamingLinkDetector().detect(page, debug=operation.debug)
+            if operation.output:
+                self.outputs[operation.output] = result
+            self.log(f"collect_stream_links: found {result['count']} links")
+            self.log(f"collect_stream_links: {result}")
+            return
 
         if operation.action == "open":
             url = self.manager.validate_url(operation.url or "")
@@ -140,6 +154,27 @@ class FlowExecutor:
             return
 
         raise OperationFailure(f"unsupported action: {operation.action}")
+
+    def _resolve_runtime_operation(self, operation: Operation) -> Operation:
+        raw = operation.model_dump()
+        pattern = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
+
+        def substitute(value):
+            if not isinstance(value, str):
+                return value
+
+            def replace(match):
+                key = match.group(1)
+                if key not in self.outputs:
+                    return match.group(0)
+                return json.dumps(self.outputs[key], ensure_ascii=False)
+
+            return pattern.sub(replace, value)
+
+        return Operation.model_validate({
+            key: substitute(value) if isinstance(value, str) else value
+            for key, value in raw.items()
+        })
 
     async def _click_with_navigation(self, locator) -> None:
         page = await self.manager.ensure_page()

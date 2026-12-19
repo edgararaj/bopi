@@ -7,7 +7,7 @@ operations:
     url: "https://dzeko11.pk/"
 
   - action: find
-    text: "Os Belenenses"
+    text: "{team_name}"
     method: text
     click: true
 
@@ -16,9 +16,17 @@ operations:
     method: text
     click: true
 
+  - action: collect_stream_links
+    output: stream_links
+
+  - action: open
+    url: "https://pirlotv.la"
+
   - action: find
-    text: "Canal 11"
+    text: "{team_name}"
     method: text
     click: true
 
-  - action: play_video
+  - action: collect_stream_links
+    output: stream_links
+

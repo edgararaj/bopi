@@ -11,12 +11,18 @@ class FlowLoadError(Exception):
     pass
 
 
-def resolve_template(value: str, parameters: dict[str, str]) -> str:
+def resolve_template(
+    value: str,
+    parameters: dict[str, str],
+    flow_outputs: set[str] | None = None,
+) -> str:
     pattern = re.compile(r"\{\{\s*([A-Za-z0-9_-]+)\s*\}\}")
 
     def replace(match: re.Match[str]) -> str:
         key = match.group(1)
         if key not in parameters:
+            if flow_outputs and key in flow_outputs:
+                return match.group(0)
             raise FlowLoadError(f"missing required flow parameter: {key}")
         return parameters[key]
 
@@ -25,10 +31,15 @@ def resolve_template(value: str, parameters: dict[str, str]) -> str:
 
 def substitute_flow(flow: Flow, parameters: dict[str, str]) -> Flow:
     raw = flow.model_dump()
+    flow_outputs = {
+        operation["output"]
+        for operation in raw["operations"]
+        if operation["action"] == "collect_stream_links" and operation.get("output")
+    }
 
     def substitute(value):
         if isinstance(value, str):
-            return resolve_template(value, parameters)
+            return resolve_template(value, parameters, flow_outputs)
         if isinstance(value, list):
             return [substitute(item) for item in value]
         if isinstance(value, dict):

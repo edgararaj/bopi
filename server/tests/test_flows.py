@@ -30,3 +30,29 @@ def test_parameters_are_substituted():
     })
     resolved = substitute_flow(flow, {"video_title": "Rice video"})
     assert resolved.operations[0].value == "Rice video"
+
+
+def test_flow_output_placeholders_are_deferred_until_execution():
+    flow = Flow.model_validate({
+        "name": "collect",
+        "operations": [
+            {"action": "collect_stream_links", "output": "stream_links"},
+            {"action": "find", "text": "{{ stream_links }}"},
+        ],
+    })
+
+    resolved = substitute_flow(flow, {})
+
+    assert resolved.operations[1].text == "{{ stream_links }}"
+
+
+def test_stream_collection_example_flow_loads():
+    flow = load_flow(
+        "collect_stream_links",
+        Path(__file__).parents[2] / "flow_definitions",
+    )
+    resolved = substitute_flow(flow, {})
+
+    assert len(resolved.operations) == 1
+    assert resolved.operations[0].action == "collect_stream_links"
+    assert resolved.operations[0].output == "stream_links"
