@@ -15,6 +15,7 @@ from app.flows.loader import load_flow, substitute_flow
 from app.models.execution import ExecutionState, OperationStatus, utcnow
 from app.browser.manager import BrowserManager
 from app.engine.executor import FlowExecutor, OperationFailure
+from app.engine.events import ExecutionEventEmitter
 
 
 class ExecutionManager:
@@ -22,6 +23,7 @@ class ExecutionManager:
         self.executions: dict[str, ExecutionState] = {}
         self.tasks: dict[str, asyncio.Task] = {}
         self.cancel_events: dict[str, asyncio.Event] = {}
+        self.event_emitters: dict[str, ExecutionEventEmitter] = {}
         self.browser = BrowserManager()
         LOG_DIRECTORY.mkdir(parents=True, exist_ok=True)
         TRACE_DIRECTORY.mkdir(parents=True, exist_ok=True)
@@ -38,7 +40,12 @@ class ExecutionManager:
         with self.log_path(execution_id).open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry) + "\n")
 
-    def submit(self, flow_name: str, parameters: dict[str, str]) -> ExecutionState:
+    def submit(
+        self,
+        flow_name: str,
+        parameters: dict[str, str],
+        event_queue: asyncio.Queue | None = None,
+    ) -> ExecutionState:
         if any(task and not task.done() for task in self.tasks.values()):
             raise RuntimeError("a flow execution is already controlling the browser")
         flow = load_flow(flow_name)
@@ -57,12 +64,14 @@ class ExecutionManager:
         )
         self.executions[execution_id] = state
         self.cancel_events[execution_id] = asyncio.Event()
+        emitter = ExecutionEventEmitter(execution_id, event_queue)
+        self.event_emitters[execution_id] = emitter
         self.log(execution_id, f"accepted flow={flow_name} parameters={parameters}")
-        task = asyncio.create_task(self._run(execution_id, resolved))
+        task = asyncio.create_task(self._run(execution_id, resolved, emitter))
         self.tasks[execution_id] = task
         return state
 
-    async def _run(self, execution_id: str, flow) -> None:
+    async def _run(self, execution_id: str, flow, emitter: ExecutionEventEmitter) -> None:
         state = self.executions[execution_id]
         state.status = "running"
         state.started_at = utcnow()
@@ -75,7 +84,11 @@ class ExecutionManager:
             if context:
                 await context.tracing.start(screenshots=False, snapshots=True, sources=True)
             await self._install_event_handlers(context)
-            executor = FlowExecutor(self.browser, lambda message: self.log(execution_id, message))
+            executor = FlowExecutor(
+                self.browser,
+                lambda message: self.log(execution_id, message),
+                event_emitter=emitter,
+            )
             await executor.execute(flow, state, cancel_event)
             state.status = "cancelled" if cancel_event.is_set() else "completed"
             state.finished_at = utcnow()
@@ -96,14 +109,23 @@ class ExecutionManager:
             self.log(execution_id, f"execution failed: {exc}")
         finally:
             state.recovery_attempts = getattr(locals().get("executor"), "recovery_attempts", 0)
-            await self._update_page_state(state)
-            context = self.browser.context
-            if context:
-                trace_path = TRACE_DIRECTORY / f"{execution_id}.zip"
-                if tracing_enabled:
-                    await context.tracing.stop(path=str(trace_path))
-                else:
-                    await context.tracing.stop()
+            try:
+                await self._update_page_state(state)
+                context = self.browser.context
+                if context:
+                    trace_path = TRACE_DIRECTORY / f"{execution_id}.zip"
+                    if tracing_enabled:
+                        await context.tracing.stop(path=str(trace_path))
+                    else:
+                        await context.tracing.stop()
+            except Exception as exc:
+                self.log(execution_id, f"execution finalization failed: {exc}")
+                if state.status == "running":
+                    state.status = "failed"
+                    state.failure_reason = str(exc)
+            if state.finished_at is None:
+                state.finished_at = utcnow()
+            await emitter.emit_termination(state.status, state.failure_reason)
 
     async def _install_event_handlers(self, context) -> None:
         if not context:
@@ -149,6 +171,11 @@ class ExecutionManager:
         event.set()
         task.cancel()
         return True
+
+    def detach_event_emitter(self, execution_id: str) -> None:
+        emitter = self.event_emitters.get(execution_id)
+        if emitter:
+            emitter.detach()
 
     async def shutdown(self) -> None:
         for task in self.tasks.values():

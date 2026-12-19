@@ -1,6 +1,6 @@
-name: example2
+name: collect
 
-description: Open a website and start video playback.
+description: Open various websites and collect stream links for a given team.
 
 operations:
   - action: open

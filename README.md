@@ -89,12 +89,13 @@ hidden elements, or open links. Update the centralized patterns in
 `server/app/stream_detection/streaming_link_detector.py` if a legitimate
 broadcaster is not recognized.
 
-Template parameters use `{{ parameter_name }}` in any string field. For example:
+Template parameters use `{parameter_name}` (legacy `{{ parameter_name }}` is
+also accepted) in any string field. For example:
 
 ```yaml
   - action: fill
     target: "Search"
-    value: "{{ video_title }}"
+    value: "{video_title}"
 ```
 
 ## Run a flow
@@ -106,12 +107,23 @@ python3 -m pip install -r client/requirements.txt
 export AUTOMATION_SERVER_URL=http://<raspberry-pi-ip>:8000
 # Export only when API_AUTH_TOKEN is configured:
 export AUTOMATION_API_TOKEN=<token>
-python3 client/cli.py run example1
-python3 client/cli.py run example1 --param video_title="Rice video"
+python3 client/cli.py example2 --team-name "Benfica"
+# Existing automation run FLOW --param NAME=VALUE syntax is also supported:
+python3 client/cli.py run example2 --param team_name=Benfica
 ```
 
-The CLI prints the execution ID and exits immediately. Check progress with the
-REST API:
+The CLI stays connected over WebSocket while the flow runs, prints action
+outputs as they arrive, and exits when it receives a termination event, loses
+the connection, or reaches its inactivity timeout. The default inactivity
+timeout is 300 seconds; set `AUTOMATION_INACTIVITY_TIMEOUT_SECONDS` or pass
+`--inactivity-timeout SECONDS` to change it. Each valid server message resets
+the timer.
+
+The server accepts the flow and all template arguments in one WebSocket message.
+Template arguments are substituted in YAML string values only; missing names
+are reported together and the stored flow file is not modified.
+
+For status and debugging, the REST API remains available:
 
 ```bash
 curl http://<raspberry-pi-ip>:8000/executions
@@ -127,6 +139,7 @@ Set `Authorization: Bearer <token>` on every request when authentication is enab
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/health` | Health check |
+| WebSocket | `/ws` | Submit a flow and receive action output/termination events |
 | GET | `/flows` | List flows |
 | GET | `/flows/{flow_name}` | Get flow details |
 | POST | `/flows/{flow_name}/run` | Submit a flow |

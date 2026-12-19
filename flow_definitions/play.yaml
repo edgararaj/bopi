@@ -1,0 +1,6 @@
+name: play
+description: Play a video in fullscreen from a given link.
+operations:
+  - action: open
+    url: "{link}"
+  - action: play_video

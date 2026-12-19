@@ -15,6 +15,7 @@ from app.models.flow import Flow, Operation
 from app.browser.manager import BrowserManager
 from app.operations.registry import resolve_locator
 from app.stream_detection.streaming_link_detector import StreamingLinkDetector
+from app.engine.events import ExecutionEventEmitter
 
 
 class OperationFailure(Exception):
@@ -22,9 +23,15 @@ class OperationFailure(Exception):
 
 
 class FlowExecutor:
-    def __init__(self, manager: BrowserManager, log: Callable[[str], None]):
+    def __init__(
+        self,
+        manager: BrowserManager,
+        log: Callable[[str], None],
+        event_emitter: ExecutionEventEmitter | None = None,
+    ):
         self.manager = manager
         self.log = log
+        self.event_emitter = event_emitter
         self.recovery_attempts = 0
         self.outputs: dict[str, object] = {}
 
@@ -81,6 +88,11 @@ class FlowExecutor:
             result = await StreamingLinkDetector().detect(page, debug=operation.debug)
             if operation.output:
                 self.outputs[operation.output] = result
+            await self.emit_action_output(
+                action=operation.action,
+                output=operation.output,
+                data=result,
+            )
             self.log(f"collect_stream_links: found {result['count']} links")
             self.log(f"collect_stream_links: {result}")
             return
@@ -155,16 +167,33 @@ class FlowExecutor:
 
         raise OperationFailure(f"unsupported action: {operation.action}")
 
+    async def emit_action_output(
+        self,
+        *,
+        action: str,
+        output: str | None,
+        data: object,
+    ) -> None:
+        if self.event_emitter:
+            await self.event_emitter.emit(
+                "action_output",
+                action=action,
+                output=output,
+                data=data,
+            )
+
     def _resolve_runtime_operation(self, operation: Operation) -> Operation:
         raw = operation.model_dump()
-        pattern = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
+        pattern = re.compile(
+            r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}|(?<!\{)\{([A-Za-z_][A-Za-z0-9_]*)\}(?!\})"
+        )
 
         def substitute(value):
             if not isinstance(value, str):
                 return value
 
             def replace(match):
-                key = match.group(1)
+                key = match.group(1) or match.group(2)
                 if key not in self.outputs:
                     return match.group(0)
                 return json.dumps(self.outputs[key], ensure_ascii=False)

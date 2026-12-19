@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Body, HTTPException, Response
+import asyncio
+
+from fastapi import APIRouter, Body, HTTPException, Response, WebSocket, WebSocketDisconnect
 
 from app.engine.manager import ExecutionManager
-from app.flows.loader import list_flows, load_flow, FlowLoadError
-from app.config import TRACE_DIRECTORY
+from app.flows.loader import FlowLoadError, FlowParameterError, list_flows, load_flow
+from app.config import API_AUTH_TOKEN, TRACE_DIRECTORY
 
 
 router = APIRouter()
@@ -18,6 +20,21 @@ def get_manager() -> ExecutionManager:
     if _manager is None:
         raise RuntimeError("execution manager is not initialized")
     return _manager
+
+
+async def _send_websocket_json(websocket: WebSocket, payload: dict) -> bool:
+    try:
+        await websocket.send_json(payload)
+        return True
+    except (WebSocketDisconnect, RuntimeError):
+        return False
+
+
+async def _close_websocket(websocket: WebSocket, code: int = 1000) -> None:
+    try:
+        await websocket.close(code=code)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
 
 
 @router.get("/health")
@@ -49,12 +66,88 @@ async def run_flow(flow_name: str, parameters: dict[str, str] = Body(default={})
     try:
         state = manager.submit(flow_name, parameters)
         return {"execution_id": state.id, "status": "accepted"}
+    except FlowParameterError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except FlowLoadError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.websocket("/ws")
+async def run_flow_websocket(websocket: WebSocket):
+    if API_AUTH_TOKEN and websocket.headers.get("authorization") != f"Bearer {API_AUTH_TOKEN}":
+        await _close_websocket(websocket, code=4401)
+        return
+
+    await websocket.accept()
+    manager = get_manager()
+    execution_id = None
+    try:
+        request = await websocket.receive_json()
+        if not isinstance(request, dict) or request.get("type") != "run_flow":
+            await _send_websocket_json(websocket, {
+                "type": "error",
+                "message": "first WebSocket message must be a run_flow request",
+            })
+            await _close_websocket(websocket, code=4400)
+            return
+
+        flow_name = request.get("flow")
+        arguments = request.get("arguments", {})
+        if not isinstance(flow_name, str) or not isinstance(arguments, dict):
+            await _send_websocket_json(websocket, {
+                "type": "error",
+                "message": "run_flow requires a flow name and an arguments object",
+            })
+            await _close_websocket(websocket, code=4400)
+            return
+        if any(not isinstance(key, str) or not isinstance(value, str) for key, value in arguments.items()):
+            await _send_websocket_json(websocket, {
+                "type": "error",
+                "message": "flow arguments must be string values",
+            })
+            await _close_websocket(websocket, code=4400)
+            return
+
+        event_queue: asyncio.Queue = asyncio.Queue()
+        state = manager.submit(flow_name, arguments, event_queue=event_queue)
+        execution_id = state.id
+        if not await _send_websocket_json(websocket, {
+            "type": "flow_accepted",
+            "execution_id": execution_id,
+            "flow": flow_name,
+            "status": "accepted",
+            "arguments": arguments,
+        }):
+            return
+
+        while True:
+            event = await event_queue.get()
+            if not await _send_websocket_json(websocket, event):
+                return
+            if event["type"] == "flow_terminated":
+                await _close_websocket(websocket)
+                return
+    except WebSocketDisconnect:
+        return
+    except FlowParameterError as exc:
+        await _send_websocket_json(websocket, {"type": "error", "message": str(exc)})
+        await _close_websocket(websocket, code=4400)
+    except FlowLoadError as exc:
+        await _send_websocket_json(websocket, {"type": "error", "message": str(exc)})
+        await _close_websocket(websocket, code=4404)
+    except ValueError as exc:
+        await _send_websocket_json(websocket, {"type": "error", "message": f"invalid request: {exc}"})
+        await _close_websocket(websocket, code=4400)
+    except RuntimeError as exc:
+        await _send_websocket_json(websocket, {"type": "error", "message": str(exc)})
+        await _close_websocket(websocket, code=4409)
+    finally:
+        if execution_id:
+            manager.detach_event_emitter(execution_id)
 
 
 @router.get("/executions")

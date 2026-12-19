@@ -11,22 +11,32 @@ class FlowLoadError(Exception):
     pass
 
 
-def resolve_template(
+class FlowParameterError(FlowLoadError):
+    pass
+
+
+PLACEHOLDER_PATTERN = re.compile(
+    r"\{\{\s*([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}|(?<!\{)\{([A-Za-z_][A-Za-z0-9_-]*)\}(?!\})"
+)
+
+
+def _substitute_string(
     value: str,
     parameters: dict[str, str],
-    flow_outputs: set[str] | None = None,
+    flow_outputs: set[str],
+    missing: set[str],
 ) -> str:
-    pattern = re.compile(r"\{\{\s*([A-Za-z0-9_-]+)\s*\}\}")
 
     def replace(match: re.Match[str]) -> str:
-        key = match.group(1)
-        if key not in parameters:
-            if flow_outputs and key in flow_outputs:
-                return match.group(0)
-            raise FlowLoadError(f"missing required flow parameter: {key}")
-        return parameters[key]
+        key = match.group(1) or match.group(2)
+        if key in parameters:
+            return parameters[key]
+        if key in flow_outputs:
+            return match.group(0)
+        missing.add(key)
+        return match.group(0)
 
-    return pattern.sub(replace, value)
+    return PLACEHOLDER_PATTERN.sub(replace, value)
 
 
 def substitute_flow(flow: Flow, parameters: dict[str, str]) -> Flow:
@@ -36,17 +46,22 @@ def substitute_flow(flow: Flow, parameters: dict[str, str]) -> Flow:
         for operation in raw["operations"]
         if operation["action"] == "collect_stream_links" and operation.get("output")
     }
+    missing: set[str] = set()
 
     def substitute(value):
         if isinstance(value, str):
-            return resolve_template(value, parameters, flow_outputs)
+            return _substitute_string(value, parameters, flow_outputs, missing)
         if isinstance(value, list):
             return [substitute(item) for item in value]
         if isinstance(value, dict):
             return {key: substitute(item) for key, item in value.items()}
         return value
 
-    return Flow.model_validate(substitute(raw))
+    substituted = substitute(raw)
+    if missing:
+        names = ", ".join(sorted(missing))
+        raise FlowParameterError(f"missing required flow arguments: {names}")
+    return Flow.model_validate(substituted)
 
 
 def list_flows(directory: Path = FLOW_DIRECTORY) -> list[dict]:

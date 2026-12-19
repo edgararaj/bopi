@@ -3,6 +3,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
+from app.engine.events import ExecutionEventEmitter
 from app.engine.executor import FlowExecutor
 from app.models.flow import Operation
 from app.stream_detection.streaming_link_detector import StreamingLinkDetector
@@ -93,25 +94,53 @@ def test_stream_link_detector_debug_overlay_is_non_interactive():
 def test_collect_stream_links_action_stores_result_in_flow_outputs(monkeypatch):
     from app.engine import executor as executor_module
 
-    expected = {"links": [{"name": "Canal 1", "url": "https://example.test/1"}], "count": 1}
+    results = [
+        {"links": [{"name": "Canal 1", "url": "https://example.test/1"}], "count": 1},
+        {"links": [], "count": 0},
+    ]
 
     class FakeDetector:
         async def detect(self, page, *, debug=False):
             assert page == "current page"
             assert debug is True
-            return expected
+            return results.pop(0)
 
     class FakeManager:
         async def ensure_page(self):
             return "current page"
 
     monkeypatch.setattr(executor_module, "StreamingLinkDetector", FakeDetector)
-    executor = FlowExecutor(FakeManager(), log=lambda _message: None)
+    event_queue = asyncio.Queue()
+    executor = FlowExecutor(
+        FakeManager(),
+        log=lambda _message: None,
+        event_emitter=ExecutionEventEmitter("execution-1", event_queue),
+    )
     operation = Operation(action="collect_stream_links", output="stream_links", debug=True)
 
-    asyncio.run(executor._execute_operation(operation))
+    async def execute_twice():
+        await executor._execute_operation(operation)
+        await executor._execute_operation(operation)
+        return [event_queue.get_nowait(), event_queue.get_nowait()]
 
-    assert executor.outputs["stream_links"] == expected
+    events = asyncio.run(execute_twice())
+    assert events == [
+        {
+            "type": "action_output",
+            "execution_id": "execution-1",
+            "action": "collect_stream_links",
+            "output": "stream_links",
+            "data": {"links": [{"name": "Canal 1", "url": "https://example.test/1"}], "count": 1},
+        },
+        {
+            "type": "action_output",
+            "execution_id": "execution-1",
+            "action": "collect_stream_links",
+            "output": "stream_links",
+            "data": {"links": [], "count": 0},
+        },
+    ]
+    assert executor.outputs["stream_links"] == {"links": [], "count": 0}
 
 
 def test_collect_stream_links_action_has_only_output_and_debug_options():
