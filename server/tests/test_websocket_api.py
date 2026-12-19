@@ -39,7 +39,13 @@ def test_websocket_streams_outputs_and_terminal_event(monkeypatch):
                 "execution_id": "exec-1",
                 "action": "collect_stream_links",
                 "output": "stream_links",
-                "data": {"links": [], "count": 0},
+                "data": {
+                    "channels": [],
+                    "link": "https://a.test/match",
+                    "links": [],
+                    "count": 0,
+                    "play_flow": "play_dzeko11",
+                },
             })
             event_queue.put_nowait({
                 "type": "flow_terminated",
@@ -67,7 +73,13 @@ def test_websocket_streams_outputs_and_terminal_event(monkeypatch):
             "flow_accepted", "action_output", "flow_terminated"
         ]
         assert websocket.sent[0]["arguments"] == {"team_name": "Benfica"}
-        assert websocket.sent[1]["data"] == {"links": [], "count": 0}
+        assert websocket.sent[1]["data"] == {
+            "channels": [],
+            "link": "https://a.test/match",
+            "links": [],
+            "count": 0,
+            "play_flow": "play_dzeko11",
+        }
         assert websocket.close_codes == [1000]
         assert manager.detached == ["exec-1"]
 

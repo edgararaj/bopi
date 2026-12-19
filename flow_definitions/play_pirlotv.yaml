@@ -1,6 +1,8 @@
-name: play
+name: play_pirlotv
 description: Play a video in fullscreen from a given link.
 operations:
   - action: open
-    url: "{link}"
+    url: "{video_link}"
+    method: text
+    click: true
   - action: play_video

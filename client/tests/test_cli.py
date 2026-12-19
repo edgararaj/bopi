@@ -70,7 +70,7 @@ def test_client_reports_unexpected_disconnect(capsys):
     assert "closed before flow termination" in capsys.readouterr().err
 
 
-def test_client_presents_multiple_and_empty_link_outputs(capsys):
+def test_client_presents_channel_names_and_the_current_page_link(capsys):
     class OutputConnection:
         def __init__(self):
             self.events = [
@@ -79,10 +79,13 @@ def test_client_presents_multiple_and_empty_link_outputs(capsys):
                     "action": "collect_stream_links",
                     "output": "stream_links",
                     "data": {
+                        "channels": ["Canal 1", "Sport TV2 PT"],
+                        "link": "https://event.test/match",
                         "links": [
-                            {"name": "Canal 1", "url": "https://one.test"},
-                            {"name": "Sport TV2 PT", "url": "https://two.test"},
+                            {"name": "Canal 1", "url": "https://video.test/canal-1"},
+                            {"name": "Sport TV2 PT", "url": "https://video.test/sport-tv-2"},
                         ],
+                        "play_flow": "play_dzeko11",
                         "count": 2,
                     },
                 },
@@ -90,7 +93,13 @@ def test_client_presents_multiple_and_empty_link_outputs(capsys):
                     "type": "action_output",
                     "action": "collect_stream_links",
                     "output": "stream_links",
-                    "data": {"links": [], "count": 0},
+                    "data": {
+                        "channels": [],
+                        "link": "https://event.test/other-match",
+                        "links": [],
+                        "play_flow": "play_pirlotv",
+                        "count": 0,
+                    },
                 },
                 {"type": "flow_terminated", "status": "completed"},
             ]
@@ -103,7 +112,11 @@ def test_client_presents_multiple_and_empty_link_outputs(capsys):
     assert output.count("[collect_stream_links] Output: stream_links") == 2
     assert "Canal 1" in output
     assert "Sport TV2 PT" in output
-    assert "No streaming links found." in output
+    assert output.count("Match page: https://event.test/") == 2
+    assert "Play flow: play_dzeko11" in output
+    assert "Channel button links:" in output
+    assert "https://video.test/canal-1" in output
+    assert "No streaming channels found." in output
 
 
 def test_client_sends_flow_and_arguments(monkeypatch, capsys):

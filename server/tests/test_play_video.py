@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from playwright.async_api import async_playwright
 
 from app.engine.executor import FlowExecutor, OperationFailure
 from app.models.flow import Operation
@@ -70,3 +71,43 @@ def test_find_video_fails_when_page_has_no_visible_video():
 
     with pytest.raises(OperationFailure, match="no visible HTML video"):
         asyncio.run(executor._find_video(page))
+
+
+def test_play_video_enters_fullscreen_and_fills_the_viewport():
+    async def run():
+        playwright = await async_playwright().start()
+        browser = await playwright.chromium.launch(headless=True)
+        try:
+            page = await browser.new_page(viewport={"width": 1280, "height": 720})
+            await page.set_content(
+                '<video style="width: 320px; height: 180px"></video>'
+            )
+            await page.evaluate("""() => {
+              const video = document.querySelector('video');
+              let paused = true;
+              Object.defineProperty(video, 'paused', { get: () => paused });
+              video.play = async () => { paused = false; };
+            }""")
+
+            executor = FlowExecutor(manager=None, log=lambda _message: None)
+            await executor._play_video(page)
+
+            state = await page.evaluate("""() => {
+              const video = document.querySelector('video');
+              const bounds = video.getBoundingClientRect();
+              return {
+                fullscreen: document.fullscreenElement === video,
+                width: bounds.width,
+                height: bounds.height,
+                viewportWidth: window.innerWidth,
+                viewportHeight: window.innerHeight
+              };
+            }""")
+            assert state["fullscreen"] is True
+            assert state["width"] == state["viewportWidth"]
+            assert state["height"] == state["viewportHeight"]
+        finally:
+            await browser.close()
+            await playwright.stop()
+
+    asyncio.run(run())

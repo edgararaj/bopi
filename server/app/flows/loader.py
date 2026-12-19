@@ -86,7 +86,7 @@ def load_flow(name: str, directory: Path = FLOW_DIRECTORY) -> Flow:
         raise FlowLoadError("invalid flow name")
     path = directory / f"{name}.yaml"
     if not path.is_file():
-        raise FlowLoadError("flow not found")
+        raise FlowLoadError(f"flow {name} not found")
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):

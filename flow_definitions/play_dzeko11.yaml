@@ -1,0 +1,16 @@
+name: play_dzeko11
+description: Play a video in fullscreen from a given link.
+operations:
+  - action: open
+    url: "{match_link}"
+    method: text
+    click: true
+  - action: find
+    text: "Transmiss"
+    method: text
+    click: true
+  - action: find
+    text: "{channel_name}"
+    method: text
+    click: true
+  - action: play_video

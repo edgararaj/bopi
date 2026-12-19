@@ -19,6 +19,7 @@ class Operation(BaseModel):
     direction: Literal["up", "down", "top", "bottom"] | None = None
     output: str | None = None
     debug: bool = False
+    play_flow: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]+$")
 
     @model_validator(mode="after")
     def validate_operation(self):
@@ -40,6 +41,8 @@ class Operation(BaseModel):
                 raise ValueError("output must be a valid variable name")
         if self.debug and self.action != "collect_stream_links":
             raise ValueError("debug is only valid for collect_stream_links")
+        if self.play_flow is not None and self.action != "collect_stream_links":
+            raise ValueError("play_flow is only valid for collect_stream_links")
         return self
 
 

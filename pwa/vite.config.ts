@@ -34,7 +34,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     environmentOptions: {
-      jsdom: { url: "http://raspi:8080" }
+      jsdom: { url: "http://raspi.local:8080" }
     },
     setupFiles: ["./src/test/setup.ts"],
     restoreMocks: true,

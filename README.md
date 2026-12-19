@@ -42,11 +42,10 @@ npm install
 ./start.sh
 ```
 
-`start.sh` rebuilds the static app and then serves it on port 8080. By default,
-the PWA connects to port 8000 on the hostname used to open the app; for example,
-opening `http://raspi:8080` connects to `http://raspi:8000`. Set
-`VITE_BACKEND_URL` in `pwa/.env` only if the backend uses another host or port;
-because this is a build-time setting, restart the PWA script after changing it.
+`start.sh` rebuilds the app and serves it on port 8080. By default, the PWA
+connects to port 8000 on the hostname used to open the app; for example, opening
+`http://raspi.local:8080` connects to `http://raspi.local:8000`. Set
+`VITE_BACKEND_URL` in `pwa/.env` only if the backend uses another host or port.
 
 Open `http://<pwa-host>:8080`. `serve.py` serves only the generated static files
 and falls back to `index.html` for React Router routes, so direct navigation and
@@ -55,7 +54,7 @@ to `index.html`; no Node production server is used.
 
 For a browser on another device, use the backend machine's hostname or LAN
 address to open the PWA. Add that exact PWA origin to `FRONTEND_ORIGINS` in the
-backend `.env` and restart the backend. The defaults include `http://raspi:8080`
+backend `.env` and restart the backend. The defaults include `http://raspi.local:8080`
 and localhost Vite development, preview, and static-server ports.
 
 If `API_AUTH_TOKEN` is configured, set the same value as
@@ -116,22 +115,26 @@ streams or bypass DRM. Sites that hide playback in inaccessible players may
 need a site-specific flow.
 
 `collect_stream_links` runs on the currently displayed event page. It reads
-visible links and buttons, matches channel/provider names (for example Canal,
-Sport TV, DAZN, ESPN, and Sky Sports), resolves URLs, and removes duplicates.
+visible interactive controls and matches channel/provider names (for example
+Canal, Sport TV, DAZN, ESPN, and Sky Sports). It returns the matching channel
+names, the current match-page URL, and the URLs of matching channel buttons.
 It does not search for events, click controls, reveal hidden content, or navigate.
 
 ```yaml
 - action: collect_stream_links
   output: stream_links
+  play_flow: "play_dzeko11"
   debug: false
 ```
 
 The output is available in the execution's `outputs.stream_links` object. It
-contains `links` (each containing `name`, resolved `url`, original `href`, and
-normalized visible `text`) and `count`. If no matching link is found, the result
-contains an empty `links` list and `count: 0`. The optional debug overlay marks
-detected links and exposes their names, destinations, and surrounding container
-metadata in the result.
+contains `channels` (channel names), `link` (the current match-page URL),
+`links` (matching button objects with `name`, resolved `url`, original `href`,
+and visible `text`), `count` (the number of valid button links), and `play_flow`
+when configured. The optional debug overlay marks detected channels and
+exposes their names and surrounding container metadata. In the PWA, selecting
+a channel runs the configured `play_flow` with `match_link`, `channel_name`,
+and `video_link` (the selected button URL).
 
 Detection uses a small case-insensitive set of common broadcaster/channel
 patterns. It does not identify events, infer arbitrary provider names, inspect
@@ -237,8 +240,13 @@ must already exist. The profile-clear API only clears the app-managed default
 profile; clear an external profile manually in Chromium.
 
 The browser runs headlessly by default (`HEADLESS=true`). Set
-`HEADLESS=false` and start it from a desktop session to see the Chromium window.
-A headless or SSH-only host may need a display server for visible mode.
+`HEADLESS=false` and start it from a desktop session for visible playback.
+With visible mode and `DEBUG=false` (the default, including when omitted),
+Chromium opens in kiosk fullscreen with the native display viewport, and
+the browser's kiosk state is rechecked after each flow action attempt.
+`play_video` requests fullscreen while hiding browser navigation. Set
+`DEBUG=true` to use the configured window viewport without kiosk mode while
+debugging. A headless or SSH-only host may need a display server for visible mode.
 
 ## Limitations
 

@@ -62,19 +62,25 @@ class FlowExecutor:
                         runtime_operation = self._resolve_runtime_operation(operation)
                         await self._execute_operation(runtime_operation)
                         await self._verify_operation(runtime_operation)
-                        status.status = "completed"
-                        state.completed_operations.append(index)
-                        self.log(f"operation {index}: completed")
-                        break
                     except asyncio.CancelledError:
                         raise
                     except (PlaywrightError, PlaywrightTimeoutError, OperationFailure, RuntimeError) as exc:
                         status.error = str(exc)
                         self.log(f"operation {index}: attempt {retry + 1} failed: {exc}")
+                        await self.manager.ensure_kiosk_mode()
                         if retry >= MAX_OPERATION_RETRIES:
                             raise OperationFailure(str(exc))
                         self.recovery_attempts += 1
                         await self._recover(operation)
+                    except Exception:
+                        await self.manager.ensure_kiosk_mode()
+                        raise
+                    else:
+                        await self.manager.ensure_kiosk_mode()
+                        status.status = "completed"
+                        state.completed_operations.append(index)
+                        self.log(f"operation {index}: completed")
+                        break
                 else:
                     raise OperationFailure("operation exhausted retries")
             except asyncio.CancelledError:
@@ -85,7 +91,11 @@ class FlowExecutor:
         page = await self.manager.ensure_page()
 
         if operation.action == "collect_stream_links":
-            result = await StreamingLinkDetector().detect(page, debug=operation.debug)
+            result = await StreamingLinkDetector().detect(
+                page,
+                play_flow=operation.play_flow,
+                debug=operation.debug,
+            )
             if operation.output:
                 self.outputs[operation.output] = result
             await self.emit_action_output(
@@ -296,10 +306,10 @@ class FlowExecutor:
                 """async video => {
                   video.muted = false;
                   video.volume = Math.max(video.volume, 0.5);
-                  if (video.paused) await video.play();
                   if (document.fullscreenElement !== video) {
-                    await video.requestFullscreen();
+                    await video.requestFullscreen({ navigationUI: 'hide' });
                   }
+                  if (video.paused) await video.play();
                   return {
                     playing: !video.paused,
                     unmuted: !video.muted && video.volume > 0,

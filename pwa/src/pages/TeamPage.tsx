@@ -57,7 +57,7 @@ export function TeamPage() {
             onPlay={(link) => {
               if (!canStart) return;
               setPlaybackNotice(`Launching ${link.name} through the automation browser…`);
-              startPlayback(teamName, link.url);
+              startPlayback(teamName, link);
             }}
           />
         </div>

@@ -1,4 +1,4 @@
-export type FlowName = "collect" | "play";
+export type FlowName = string;
 
 export type FlowStatus =
   | "connecting"
@@ -10,7 +10,9 @@ export type FlowStatus =
 
 export interface StreamLink {
   name: string;
-  url: string;
+  matchLink: string;
+  videoLink: string;
+  playFlow: string;
 }
 
 export interface FlowRun {

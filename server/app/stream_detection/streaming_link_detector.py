@@ -66,15 +66,15 @@ DISCOVER_VISIBLE_INTERACTIVES = r"""
     if (!patternRegex.test(matchText)) continue;
 
     const anchor = element.matches('a') ? element : element.closest('a');
-    const rawHref = element.getAttribute('href') ||
+    const href = element.getAttribute('href') ||
       element.getAttribute('formaction') ||
       element.getAttribute('data-href') ||
       element.getAttribute('data-url') ||
       anchor?.getAttribute('href') || null;
     let url = null;
-    if (rawHref) {
+    if (href) {
       try {
-        url = new URL(rawHref, document.baseURI).href;
+        url = new URL(href, document.baseURI).href;
       } catch {
         url = null;
       }
@@ -111,9 +111,8 @@ DISCOVER_VISIBLE_INTERACTIVES = r"""
       tag: element.tagName.toLowerCase(),
       text,
       accessible_name: accessibleName,
-      href: rawHref,
+      href,
       url,
-      target: element.getAttribute('target') || anchor?.getAttribute('target') || null,
       visible,
       enabled,
       bounding_rect: {
@@ -127,7 +126,7 @@ DISCOVER_VISIBLE_INTERACTIVES = r"""
 """
 
 DRAW_DEBUG_OVERLAY = r"""
-({overlayId, links}) => {
+({overlayId, channels}) => {
   document.getElementById(overlayId)?.remove();
   const overlay = document.createElement('div');
   overlay.id = overlayId;
@@ -136,20 +135,20 @@ DRAW_DEBUG_OVERLAY = r"""
     position: 'fixed', inset: '0', zIndex: '2147483647',
     pointerEvents: 'none'
   });
-  links.forEach((link, index) => {
+  channels.forEach((channel, index) => {
     const marker = document.createElement('div');
     const label = document.createElement('span');
     Object.assign(marker.style, {
       position: 'fixed',
-      left: `${link.bounding_rect.x}px`,
-      top: `${link.bounding_rect.y}px`,
-      width: `${link.bounding_rect.width}px`,
-      height: `${link.bounding_rect.height}px`,
+      left: `${channel.bounding_rect.x}px`,
+      top: `${channel.bounding_rect.y}px`,
+      width: `${channel.bounding_rect.width}px`,
+      height: `${channel.bounding_rect.height}px`,
       outline: '2px solid #e11d48',
       boxSizing: 'border-box'
     });
-    marker.title = `${link.name}\n${link.url}`;
-    label.textContent = `${index + 1}: ${link.name}`;
+    marker.title = channel.name;
+    label.textContent = `${index + 1}: ${channel.name}`;
     Object.assign(label.style, {
       position: 'absolute', top: '0', left: '0',
       color: '#fff', background: '#be123c',
@@ -168,67 +167,87 @@ def _playwright_pattern() -> str:
     return "|".join(f"(?:{pattern})" for pattern in CHANNEL_NAME_PATTERNS)
 
 
-def _normalize_link(record: dict) -> dict | None:
+def _normalize_channel(record: dict) -> str | None:
+    text = " ".join((record.get("text") or "").split())
+    accessible_name = " ".join((record.get("accessible_name") or "").split())
+    name = next(
+        (candidate for candidate in (text, accessible_name) if CHANNEL_NAME_RE.search(candidate)),
+        None,
+    )
+    if name is None:
+        return None
+
+    return name
+
+
+def _normalize_link(record: dict, name: str) -> dict | None:
     url = record.get("url")
     if not isinstance(url, str):
         return None
 
-    original_href = (record.get("href") or "").strip()
-    if not original_href or original_href.startswith("#"):
+    href = (record.get("href") or "").strip()
+    if not href or href.startswith("#"):
         return None
-    if original_href.lower().startswith(("javascript:", "data:", "mailto:", "tel:")):
+    if href.lower().startswith(("javascript:", "data:", "mailto:", "tel:")):
         return None
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return None
 
-    text = " ".join((record.get("text") or "").split())
-    accessible_name = " ".join((record.get("accessible_name") or "").split())
-    name = (
-        text if CHANNEL_NAME_RE.search(text)
-        else accessible_name if CHANNEL_NAME_RE.search(accessible_name)
-        else text or accessible_name
-    ).strip()
-    if not name:
-        name = accessible_name
-    if not name:
-        return None
-
     return {
         "name": name,
         "url": url,
-        "href": original_href,
-        "text": text,
-        "bounding_rect": record.get("bounding_rect"),
-        "containers": record.get("containers", []),
+        "href": href,
+        "text": " ".join((record.get("text") or "").split()),
     }
 
 
 class StreamingLinkDetector:
-    async def detect(self, page: Page, *, debug: bool = False) -> dict:
+    async def detect(
+        self,
+        page: Page,
+        *,
+        play_flow: str | None = None,
+        debug: bool = False,
+    ) -> dict:
         overlay_id = "stream-link-detector-debug"
         records = await page.evaluate(
             DISCOVER_VISIBLE_INTERACTIVES,
             {"pattern": _playwright_pattern(), "overlayId": overlay_id},
         )
 
+        channels = []
+        seen_channels = set()
         links = []
-        seen_urls = set()
+        seen_links = set()
         for record in records:
             if not record.get("visible") or not record.get("enabled"):
                 continue
-            link = _normalize_link(record)
-            if link is None or link["url"] in seen_urls:
+            name = _normalize_channel(record)
+            if name is None:
                 continue
-            seen_urls.add(link["url"])
-            links.append(link)
+            key = " ".join(name.casefold().split())
+            if key not in seen_channels:
+                seen_channels.add(key)
+                channels.append({
+                    "name": name,
+                    "bounding_rect": record.get("bounding_rect"),
+                    "containers": record.get("containers", []),
+                })
+
+            link = _normalize_link(record, name)
+            if link is not None:
+                link_key = (key, link["url"])
+                if link_key not in seen_links:
+                    seen_links.add(link_key)
+                    links.append(link)
 
         if debug:
             await page.evaluate(
                 DRAW_DEBUG_OVERLAY,
                 {
                     "overlayId": overlay_id,
-                    "links": links,
+                    "channels": channels,
                 },
             )
         else:
@@ -237,25 +256,22 @@ class StreamingLinkDetector:
                 overlay_id,
             )
 
-        public_links = [
-            {
-                "name": item["name"],
-                "url": item["url"],
-                "href": item["href"],
-                "text": item["text"],
-            }
-            for item in links
-        ]
-        return {
-            "links": public_links,
-            "count": len(public_links),
+        public_channels = [item["name"] for item in channels]
+        result = {
+            "channels": public_channels,
+            "link": page.url,
+            "links": links,
+            "count": len(links),
             **({
                 "debug": [
                     {
                         **item,
                         "container": item["containers"][0] if item["containers"] else None,
                     }
-                    for item in links
+                    for item in channels
                 ],
             } if debug else {}),
         }
+        if play_flow is not None:
+            result["play_flow"] = play_flow
+        return result

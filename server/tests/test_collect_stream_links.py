@@ -2,6 +2,8 @@ import asyncio
 from pathlib import Path
 
 from playwright.async_api import async_playwright
+from pydantic import ValidationError
+import pytest
 
 from app.engine.events import ExecutionEventEmitter
 from app.engine.executor import FlowExecutor
@@ -20,7 +22,40 @@ def test_stream_link_detector_fixtures():
         try:
             page = await browser.new_page()
             detector = StreamingLinkDetector()
-            expected = {
+            async def fulfill_page(route):
+                await route.fulfill(status=200, body="")
+
+            await page.route(BASE_URL, fulfill_page)
+            await page.goto(BASE_URL)
+            expected_channels = {
+                "canal_list.html": [
+                    "Canal 1",
+                    "Canal 2 (HD)",
+                    "Canal 3 HD",
+                ],
+                "sport_tv_card.html": [
+                    "Sport TV2 PT",
+                    "Sport TV+ PT",
+                ],
+                "separate_containers.html": [
+                    "DAZN",
+                    "ESPN",
+                ],
+                "unrelated_navigation.html": [],
+                "hidden_nested_duplicates.html": [
+                    "Canal 6 (HD)",
+                    "Channel 6 HD duplicate URL",
+                    "Sky Sports placeholder",
+                    "ESPN invalid URL",
+                ],
+                "channel_buttons.html": [
+                    "SPORT TV 2 PT",
+                    "beIN Sports",
+                    "Paramount+",
+                ],
+                "no_stream_links.html": [],
+            }
+            expected_links = {
                 "canal_list.html": [
                     ("Canal 1", "https://event.example/channel1"),
                     ("Canal 2 (HD)", "https://event.example/channel2"),
@@ -37,6 +72,7 @@ def test_stream_link_detector_fixtures():
                 "unrelated_navigation.html": [],
                 "hidden_nested_duplicates.html": [
                     ("Canal 6 (HD)", "https://event.example/canal-six"),
+                    ("Channel 6 HD duplicate URL", "https://event.example/canal-six"),
                 ],
                 "channel_buttons.html": [
                     ("SPORT TV 2 PT", "https://event.example/sport-tv"),
@@ -45,16 +81,19 @@ def test_stream_link_detector_fixtures():
                 "no_stream_links.html": [],
             }
 
-            for filename, expected_links in expected.items():
+            for filename, expected_names in expected_channels.items():
                 html = (FIXTURES / filename).read_text(encoding="utf-8")
                 await page.set_content(
                     f'<base href="{BASE_URL}">{html}',
                     wait_until="domcontentloaded",
                 )
                 url_before = page.url
-                result = await detector.detect(page)
-                assert [(link["name"], link["url"]) for link in result["links"]] == expected_links, filename
-                assert result["count"] == len(expected_links), filename
+                result = await detector.detect(page, play_flow="play_test")
+                assert result["channels"] == expected_names, filename
+                assert result["link"] == url_before, filename
+                assert [(link["name"], link["url"]) for link in result["links"]] == expected_links[filename], filename
+                assert result["count"] == len(expected_links[filename]), filename
+                assert result["play_flow"] == "play_test"
                 assert page.url == url_before, filename
                 if filename == "canal_list.html":
                     assert await page.evaluate("() => window.clicked || false") is False
@@ -71,12 +110,19 @@ def test_stream_link_detector_debug_overlay_is_non_interactive():
         browser = await playwright.chromium.launch(headless=True)
         try:
             page = await browser.new_page()
+            async def fulfill_page(route):
+                await route.fulfill(status=200, body="")
+
+            await page.route(BASE_URL, fulfill_page)
+            await page.goto(BASE_URL)
             html = (FIXTURES / "canal_list.html").read_text(encoding="utf-8")
             await page.set_content(f'<base href="{BASE_URL}">{html}')
 
             result = await StreamingLinkDetector().detect(page, debug=True)
 
             assert result["count"] == 3
+            assert result["link"] == BASE_URL
+            assert result["links"][0]["url"] == "https://event.example/channel1"
             assert len(result["debug"]) == 3
             assert await page.locator("#stream-link-detector-debug > div").count() == 3
             assert await page.locator("#stream-link-detector-debug").evaluate(
@@ -95,15 +141,26 @@ def test_collect_stream_links_action_stores_result_in_flow_outputs(monkeypatch):
     from app.engine import executor as executor_module
 
     results = [
-        {"links": [{"name": "Canal 1", "url": "https://example.test/1"}], "count": 1},
-        {"links": [], "count": 0},
+        {
+            "channels": ["Canal 1"],
+            "link": "https://example.test/match",
+            "links": [{"name": "Canal 1", "url": "https://example.test/video"}],
+            "count": 1,
+        },
+        {
+            "channels": [],
+            "link": "https://example.test/match",
+            "links": [],
+            "count": 0,
+        },
     ]
 
     class FakeDetector:
-        async def detect(self, page, *, debug=False):
+        async def detect(self, page, *, play_flow=None, debug=False):
             assert page == "current page"
+            assert play_flow == "play_dzeko11"
             assert debug is True
-            return results.pop(0)
+            return {**results.pop(0), "play_flow": play_flow}
 
     class FakeManager:
         async def ensure_page(self):
@@ -116,7 +173,12 @@ def test_collect_stream_links_action_stores_result_in_flow_outputs(monkeypatch):
         log=lambda _message: None,
         event_emitter=ExecutionEventEmitter("execution-1", event_queue),
     )
-    operation = Operation(action="collect_stream_links", output="stream_links", debug=True)
+    operation = Operation(
+        action="collect_stream_links",
+        output="stream_links",
+        play_flow="play_dzeko11",
+        debug=True,
+    )
 
     async def execute_twice():
         await executor._execute_operation(operation)
@@ -130,20 +192,48 @@ def test_collect_stream_links_action_stores_result_in_flow_outputs(monkeypatch):
             "execution_id": "execution-1",
             "action": "collect_stream_links",
             "output": "stream_links",
-            "data": {"links": [{"name": "Canal 1", "url": "https://example.test/1"}], "count": 1},
+            "data": {
+                "channels": ["Canal 1"],
+                "link": "https://example.test/match",
+                "links": [{"name": "Canal 1", "url": "https://example.test/video"}],
+                "count": 1,
+                "play_flow": "play_dzeko11",
+            },
         },
         {
             "type": "action_output",
             "execution_id": "execution-1",
             "action": "collect_stream_links",
             "output": "stream_links",
-            "data": {"links": [], "count": 0},
+            "data": {
+                "channels": [],
+                "link": "https://example.test/match",
+                "links": [],
+                "count": 0,
+                "play_flow": "play_dzeko11",
+            },
         },
     ]
-    assert executor.outputs["stream_links"] == {"links": [], "count": 0}
+    assert executor.outputs["stream_links"] == {
+        "channels": [],
+        "link": "https://example.test/match",
+        "links": [],
+        "count": 0,
+        "play_flow": "play_dzeko11",
+    }
 
 
-def test_collect_stream_links_action_has_only_output_and_debug_options():
-    operation = Operation(action="collect_stream_links", output="stream_links")
+def test_collect_stream_links_action_accepts_play_flow():
+    operation = Operation(
+        action="collect_stream_links",
+        output="stream_links",
+        play_flow="play_pirlotv",
+    )
     assert operation.output == "stream_links"
     assert operation.debug is False
+    assert operation.play_flow == "play_pirlotv"
+
+    with pytest.raises(ValidationError):
+        Operation(action="collect_stream_links", play_flow="../play")
+    with pytest.raises(ValidationError):
+        Operation(action="open", url="https://example.test", play_flow="play")

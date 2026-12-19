@@ -36,7 +36,7 @@ export function StreamList({
               <button
                 type="button"
                 className="stream-button"
-                key={`${link.url}`}
+                key={`${link.playFlow}:${link.matchLink}:${link.videoLink}:${link.name}`}
                 onClick={() => onPlay(link)}
                 disabled={!canStart}
                 title={!canStart ? "Wait for the current browser flow to finish" : `Play ${link.name}`}

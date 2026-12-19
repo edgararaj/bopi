@@ -75,7 +75,13 @@ def test_execution_emits_termination_with_or_without_action_outputs(tmp_path, mo
                 outputs=[{
                     "action": "collect_stream_links",
                     "output": "stream_links",
-                    "data": {"links": [], "count": 0},
+                    "data": {
+                        "channels": [],
+                        "link": "https://a.test/match",
+                        "links": [],
+                        "count": 0,
+                        "play_flow": "play_dzeko11",
+                    },
                 }],
                 error=None,
             ),
@@ -94,12 +100,24 @@ def test_execution_emits_termination_with_or_without_action_outputs(tmp_path, mo
             {
                 "action": "collect_stream_links",
                 "output": "stream_links",
-                "data": {"links": [{"name": "Canal 1", "url": "https://a.test"}], "count": 1},
+                "data": {
+                    "channels": ["Canal 1"],
+                    "link": "https://a.test/match",
+                    "links": [{"name": "Canal 1", "url": "https://a.test/video"}],
+                    "count": 1,
+                    "play_flow": "play_dzeko11",
+                },
             },
             {
                 "action": "collect_stream_links",
                 "output": "stream_links",
-                "data": {"links": [], "count": 0},
+                "data": {
+                    "channels": [],
+                    "link": "https://a.test/match",
+                    "links": [],
+                    "count": 0,
+                    "play_flow": "play_pirlotv",
+                },
             },
         ]
         await manager._run(
@@ -112,7 +130,13 @@ def test_execution_emits_termination_with_or_without_action_outputs(tmp_path, mo
             "action_output", "action_output", "flow_terminated"
         ]
         assert events[0]["data"]["count"] == 1
-        assert events[1]["data"] == {"links": [], "count": 0}
+        assert events[1]["data"] == {
+            "channels": [],
+            "link": "https://a.test/match",
+            "links": [],
+            "count": 0,
+            "play_flow": "play_pirlotv",
+        }
         assert events[2]["status"] == "completed"
 
     asyncio.run(run())

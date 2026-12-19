@@ -18,6 +18,7 @@ operations:
 
   - action: collect_stream_links
     output: stream_links
+    play_flow: "play_dzeko11"
 
   - action: open
     url: "https://pirlotv.la"
@@ -29,4 +30,5 @@ operations:
 
   - action: collect_stream_links
     output: stream_links
+    play_flow: "play_pirlotv"
 

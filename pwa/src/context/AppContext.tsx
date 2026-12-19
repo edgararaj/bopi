@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { FlowClient, type FlowConnection, type FlowEvent } from "../lib/flow-client";
-import { appendStreamLinks } from "../lib/stream-links";
+import { appendStreamOptions } from "../lib/stream-links";
 import { normalizeTeamName } from "../lib/teams";
-import type { FlowName, FlowRun } from "../lib/types";
+import type { FlowName, FlowRun, StreamLink } from "../lib/types";
 import { useTeamStorage } from "../hooks/useTeamStorage";
 
 interface AppContextValue {
@@ -13,7 +13,7 @@ interface AppContextValue {
   clearTeamError: () => void;
   runs: Record<string, FlowRun>;
   startDiscovery: (teamName: string) => void;
-  startPlayback: (teamName: string, link: string) => void;
+  startPlayback: (teamName: string, stream: StreamLink) => void;
   getRun: (flow: FlowName, teamName: string) => FlowRun | undefined;
   anyFlowRunning: boolean;
 }
@@ -38,14 +38,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const startFlow = useCallback((flow: FlowName, teamName: string, args: Record<string, string>) => {
-    const key = makeRunKey(flow, teamName);
+  const startFlow = useCallback((
+    flowName: FlowName,
+    teamName: string,
+    args: Record<string, string>,
+    runKeyFlow: FlowName = flowName
+  ) => {
+    const key = makeRunKey(runKeyFlow, teamName);
     if (activeKeys.current.has(key)) return;
 
     const localId = newLocalId();
     const initial: FlowRun = {
       localId,
-      flow,
+      flow: flowName,
       teamName,
       status: "connecting",
       links: [],
@@ -81,7 +86,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateCurrent((run) => ({ ...run, status, error, updatedAt: Date.now() }));
     };
 
-    const connection = flowClient.current.start(flow, args, {
+    const connection = flowClient.current.start(flowName, args, {
       onAccepted: (executionId) => updateCurrent((run) => ({
         ...run,
         executionId,
@@ -89,7 +94,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updatedAt: Date.now()
       })),
       onActionOutput: (event: FlowEvent) => {
-        if (flow !== "collect" || event.action !== "collect_stream_links" || event.output !== "stream_links") {
+        if (flowName !== "collect" || event.action !== "collect_stream_links" || event.output !== "stream_links") {
           return;
         }
         const data = event.data && typeof event.data === "object"
@@ -97,7 +102,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           : {};
         updateCurrent((run) => ({
           ...run,
-          links: appendStreamLinks(run.links, data.links),
+          links: appendStreamOptions(
+            run.links,
+            data.channels,
+            data.link,
+            data.links,
+            data.play_flow
+          ),
           outputEvents: run.outputEvents + 1,
           updatedAt: Date.now()
         }));
@@ -122,8 +133,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     startFlow("collect", teamName, { team_name: teamName });
   }, [startFlow]);
 
-  const startPlayback = useCallback((teamName: string, link: string) => {
-    startFlow("play", teamName, { link });
+  const startPlayback = useCallback((teamName: string, stream: StreamLink) => {
+    const flowName = stream.playFlow;
+    startFlow(flowName, teamName, {
+      match_link: stream.matchLink,
+      channel_name: stream.name,
+      video_link: stream.videoLink
+    }, "play");
   }, [startFlow]);
 
   const getRun = useCallback((flow: FlowName, teamName: string) =>

@@ -39,7 +39,7 @@ function handlers() {
 
 describe("flow WebSocket client", () => {
   it("uses the PWA hostname for the backend when no URL override is configured", () => {
-    expect(getWebSocketUrl()).toBe("ws://raspi:8000/ws");
+    expect(getWebSocketUrl()).toBe("ws://raspi.local:8000/ws");
   });
 
   it("submits the CLI-compatible request and only forwards matching execution events", () => {
@@ -57,7 +57,7 @@ describe("flow WebSocket client", () => {
 
     socket.message({ type: "flow_accepted", execution_id: "exec-1" });
     socket.message({ type: "action_output", execution_id: "other", action: "collect_stream_links" });
-    socket.message({ type: "action_output", execution_id: "exec-1", action: "collect_stream_links", output: "stream_links", data: { links: [] } });
+    socket.message({ type: "action_output", execution_id: "exec-1", action: "collect_stream_links", output: "stream_links", data: { channels: [], link: "https://event.example/match" } });
     socket.message({ type: "flow_terminated", execution_id: "exec-1", status: "completed" });
 
     expect(callbacks.onAccepted).toHaveBeenCalledWith("exec-1");
@@ -66,20 +66,28 @@ describe("flow WebSocket client", () => {
     expect(callbacks.onDisconnected).not.toHaveBeenCalled();
   });
 
-  it("passes the exact selected URL to the play flow", () => {
+  it("submits a dynamic play flow with match, channel, and video arguments", () => {
     const socket = new MockSocket();
     const callbacks = handlers();
     new FlowClient(() => socket, 30).start(
-      "play",
-      { link: "https://streams.example/watch?id=123&source=selected" },
+      "play_pirlotv",
+      {
+        match_link: "https://event.example/match?id=123",
+        channel_name: "Sport TV 2",
+        video_link: "https://video.example/watch?id=456"
+      },
       callbacks
     );
     socket.open();
 
     expect(JSON.parse(socket.sent[0])).toEqual({
       type: "run_flow",
-      flow: "play",
-      arguments: { link: "https://streams.example/watch?id=123&source=selected" }
+      flow: "play_pirlotv",
+      arguments: {
+        match_link: "https://event.example/match?id=123",
+        channel_name: "Sport TV 2",
+        video_link: "https://video.example/watch?id=456"
+      }
     });
   });
 

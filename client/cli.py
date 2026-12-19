@@ -93,18 +93,24 @@ def _display_output(event: dict, debug: bool = False) -> None:
     suffix = f" Output: {output}" if output else " Output"
     print(f"\n[{action}]{suffix}")
     data = event.get("data")
-    if isinstance(data, dict) and isinstance(data.get("links"), list):
-        links = data["links"]
-        if not links:
-            print("No streaming links found.")
+    if isinstance(data, dict) and isinstance(data.get("channels"), list):
+        channels = data["channels"]
+        if not channels:
+            print("No streaming channels found.")
         else:
-            print(f"Found {len(links)} streaming link{'s' if len(links) != 1 else ''}:")
+            print(f"Found {len(channels)} streaming channel{'s' if len(channels) != 1 else ''}:")
+            for index, channel in enumerate(channels, start=1):
+                print(f"  {index}. {channel}")
+        if data.get("link"):
+            print(f"  Match page: {data['link']}")
+        if data.get("play_flow"):
+            print(f"  Play flow: {data['play_flow']}")
+        links = data.get("links")
+        if isinstance(links, list):
+            print("Channel button links:")
             for index, link in enumerate(links, start=1):
-                if not isinstance(link, dict):
-                    continue
-                print(f"  {index}. {link.get('name') or '(unnamed)'}")
-                if link.get("url"):
-                    print(f"     {link['url']}")
+                if isinstance(link, dict):
+                    print(f"  {index}. {link.get('name') or '(unnamed)'}: {link.get('url') or '(no URL)'}")
     elif debug:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     elif isinstance(data, str):

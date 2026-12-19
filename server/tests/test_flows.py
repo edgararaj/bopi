@@ -20,6 +20,11 @@ def test_example_flow_loads(tmp_path: Path):
     assert len(flow.operations) == 1
 
 
+def test_playback_flows_load_from_the_repository_directory():
+    assert load_flow("play_dzeko11").name == "play_dzeko11"
+    assert load_flow("play_pirlotv").name == "play_pirlotv"
+
+
 def test_parameters_are_substituted():
     flow = Flow.model_validate({
         "name": "test",
@@ -83,13 +88,42 @@ def test_all_missing_template_arguments_are_reported():
         substitute_flow(flow, {})
 
 
+def test_configured_play_flows_accept_the_shared_playback_arguments():
+    flow_directory = Path(__file__).parents[2] / "flow_definitions"
+    arguments = {
+        "match_link": "https://event.example/match",
+        "channel_name": "Canal 1",
+        "video_link": "https://video.example/canal-1",
+    }
+
+    dzeko_flow = substitute_flow(load_flow("play_dzeko11", flow_directory), arguments)
+    assert dzeko_flow.operations[0].url == arguments["match_link"]
+    assert dzeko_flow.operations[2].text == arguments["channel_name"]
+    assert dzeko_flow.operations[2].click is True
+    assert dzeko_flow.operations[3].action == "play_video"
+
+    pirlotv_flow = substitute_flow(load_flow("play_pirlotv", flow_directory), arguments)
+    assert pirlotv_flow.operations[0].url == arguments["video_link"]
+    assert pirlotv_flow.operations[1].action == "play_video"
+
+
 def test_stream_collection_example_flow_loads():
     flow = load_flow(
-        "collect_stream_links",
+        "collect",
         Path(__file__).parents[2] / "flow_definitions",
     )
-    resolved = substitute_flow(flow, {})
+    resolved = substitute_flow(flow, {"team_name": "Benfica"})
+    collect_operations = [
+        operation for operation in resolved.operations
+        if operation.action == "collect_stream_links"
+    ]
 
-    assert len(resolved.operations) == 1
-    assert resolved.operations[0].action == "collect_stream_links"
-    assert resolved.operations[0].output == "stream_links"
+    assert len(collect_operations) == 2
+    assert [operation.output for operation in collect_operations] == [
+        "stream_links",
+        "stream_links",
+    ]
+    assert [operation.play_flow for operation in collect_operations] == [
+        "play_dzeko11",
+        "play_pirlotv",
+    ]
