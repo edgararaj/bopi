@@ -34,11 +34,10 @@ while IFS='=' read -r KEY VALUE; do
 done <"$ROOT/.env"
 
 export FLOW_DIRECTORY="$ROOT/flow_definitions"
-export BROWSER_PROFILE_DIR="$ROOT/data/browser_profile"
 export LOG_DIRECTORY="$ROOT/data/logs"
 export TRACE_DIRECTORY="$ROOT/data/traces"
 
-mkdir -p "$ROOT/data/browser_profile" "$ROOT/data/logs" "$ROOT/data/traces"
+mkdir -p "$ROOT/data/logs" "$ROOT/data/traces"
 
 nohup "$ROOT/.venv/bin/uvicorn" app.main:app \
   --app-dir "$ROOT/server" \

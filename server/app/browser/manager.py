@@ -4,7 +4,10 @@ from playwright.async_api import async_playwright, BrowserContext, Page, Playwri
 
 from app.config import (
     ALLOWED_NAVIGATION_DOMAINS,
+    DEFAULT_BROWSER_PROFILE_DIR,
     BROWSER_PROFILE_DIR,
+    BROWSER_PROFILE_NAME,
+    CHROMIUM_EXECUTABLE_PATH,
     DEFAULT_ACTION_TIMEOUT_MS,
     DEFAULT_NAVIGATION_TIMEOUT_MS,
     HEADLESS,
@@ -26,15 +29,25 @@ class BrowserManager:
         async with self._lock:
             if self._started:
                 return
-            BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+            if BROWSER_PROFILE_DIR.resolve() == DEFAULT_BROWSER_PROFILE_DIR.resolve():
+                BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+            elif not BROWSER_PROFILE_DIR.is_dir():
+                raise RuntimeError(
+                    f"Configured Chromium user-data directory does not exist: {BROWSER_PROFILE_DIR}"
+                )
             self.playwright = await async_playwright().start()
+            browser_args = ["--disable-dev-shm-usage", "--no-sandbox"]
+            if BROWSER_PROFILE_NAME:
+                browser_args.append(f"--profile-directory={BROWSER_PROFILE_NAME}")
             self.context = await self.playwright.chromium.launch_persistent_context(
                 str(BROWSER_PROFILE_DIR),
                 headless=HEADLESS,
+                executable_path=CHROMIUM_EXECUTABLE_PATH,
                 viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
                 user_agent=USER_AGENT,
                 accept_downloads=True,
-                args=["--disable-dev-shm-usage", "--no-sandbox"],
+                ignore_default_args=["--disable-extensions"],
+                args=browser_args,
             )
             self.context.set_default_timeout(DEFAULT_ACTION_TIMEOUT_MS)
             self.context.set_default_navigation_timeout(DEFAULT_NAVIGATION_TIMEOUT_MS)
@@ -70,6 +83,13 @@ class BrowserManager:
             self._started = False
 
     async def clear_profile(self):
+        if (
+            BROWSER_PROFILE_DIR.resolve() != DEFAULT_BROWSER_PROFILE_DIR.resolve()
+            or BROWSER_PROFILE_NAME not in {"", "Default"}
+        ):
+            raise RuntimeError(
+                "Clearing a custom Chromium profile through the API is disabled"
+            )
         await self.close()
         if BROWSER_PROFILE_DIR.exists():
             for path in BROWSER_PROFILE_DIR.iterdir():

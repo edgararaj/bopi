@@ -28,7 +28,10 @@ TRACE_RETENTION_DAYS = _int("TRACE_RETENTION_DAYS", 30)
 FLOW_DIRECTORY = Path(os.getenv("FLOW_DIRECTORY", "./flow_definitions"))
 LOG_DIRECTORY = Path(os.getenv("LOG_DIRECTORY", "./data/logs"))
 TRACE_DIRECTORY = Path(os.getenv("TRACE_DIRECTORY", "./data/traces"))
-BROWSER_PROFILE_DIR = Path(os.getenv("BROWSER_PROFILE_DIR", "./data/browser_profile"))
+DEFAULT_BROWSER_PROFILE_DIR = Path("./data/browser_profile")
+BROWSER_PROFILE_DIR = Path(os.getenv("BROWSER_PROFILE_DIR", str(DEFAULT_BROWSER_PROFILE_DIR)))
+CHROMIUM_EXECUTABLE_PATH = os.getenv("CHROMIUM_EXECUTABLE_PATH", "").strip() or None
+BROWSER_PROFILE_NAME = os.getenv("BROWSER_PROFILE_NAME", "Default").strip()
 ALLOWED_NAVIGATION_DOMAINS = {
     item.strip().lower()
     for item in os.getenv("ALLOWED_NAVIGATION_DOMAINS", "").split(",")

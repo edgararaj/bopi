@@ -104,7 +104,7 @@ Set `Authorization: Bearer <token>` on every request when authentication is enab
 | POST | `/executions/{id}/cancel` | Cancel an execution |
 | GET | `/executions/{id}/logs` | Download JSON-lines logs |
 | GET | `/executions/{id}/trace` | Download a Playwright trace |
-| POST | `/browser/profile/clear` | Clear the persistent browser profile |
+| POST | `/browser/profile/clear` | Clear the app-managed browser profile |
 
 Only one flow can run at a time. Additional submissions return HTTP 409.
 
@@ -118,14 +118,33 @@ Set `LOG_RETENTION_DAYS` and `TRACE_RETENTION_DAYS` to control cleanup.
 
 ## Browser behavior
 
-This server uses Playwright Chromium. It does not open Firefox or control the
-system's existing browser.
+This server automates Chromium through Playwright. It does not automate Firefox
+or attach to an already-running browser.
 
-Chromium is installed directly on the host by `./scripts/install.sh`.
-It runs in headless mode by default (`HEADLESS=true`), so no browser window is
-visible. Set `HEADLESS=false` and run in a desktop session to open a visible
-Chromium window. A headless or SSH-only host may require a display server such
-as Xvfb or Wayland for visible mode.
+By default, the installer downloads Playwright's Chromium. To use an existing
+Chromium installation and profile instead, set these values in `.env` before
+running the installer:
+
+```env
+CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
+BROWSER_PROFILE_DIR=/home/user/.config/chromium
+BROWSER_PROFILE_NAME=Profile 1
+```
+
+When `CHROMIUM_EXECUTABLE_PATH` is set, the installer skips Playwright's
+Chromium download and dependency installation. `BROWSER_PROFILE_DIR` is the
+Chromium user-data directory;
+`BROWSER_PROFILE_NAME` selects a profile inside it (for example `Default` or
+`Profile 1`). Playwright leaves extensions installed in that profile enabled,
+so no extension is downloaded or installed by this project. Close Chromium
+before starting the service with that profile; do not share an actively used
+profile between Chromium and Playwright. The configured user-data directory
+must already exist. The profile-clear API only clears the app-managed default
+profile; clear an external profile manually in Chromium.
+
+The browser runs headlessly by default (`HEADLESS=true`). Set
+`HEADLESS=false` and start it from a desktop session to see the Chromium window.
+A headless or SSH-only host may need a display server for visible mode.
 
 ## Limitations
 
