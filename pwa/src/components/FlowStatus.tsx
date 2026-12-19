@@ -7,6 +7,7 @@ const labels = {
   completed: "Stream discovery completed",
   failed: "Flow failed",
   interrupted: "Connection to the server was lost",
+  cancelled: "Flow cancelled",
   timed_out: "No response before timeout"
 } satisfies Record<FlowRun["status"], string>;
 
@@ -21,7 +22,7 @@ export function FlowStatus({ run }: { run?: FlowRun }) {
       ? CheckCircle2
       : run.status === "interrupted"
         ? WifiOff
-        : run.status === "timed_out" || run.status === "failed"
+        : run.status === "timed_out" || run.status === "failed" || run.status === "cancelled"
           ? AlertCircle
           : Clock3;
 

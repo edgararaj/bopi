@@ -91,6 +91,45 @@ describe("flow WebSocket client", () => {
     });
   });
 
+  it("sends a cancellation message for a running flow", () => {
+    const socket = new MockSocket();
+    const callbacks = handlers();
+    const connection = new FlowClient(() => socket, 30).start(
+      "collect",
+      { team_name: "Porto" },
+      callbacks
+    );
+    socket.open();
+    connection.cancel();
+
+    expect(socket.sent.map((message) => JSON.parse(message))).toEqual([
+      {
+        type: "run_flow",
+        flow: "collect",
+        arguments: { team_name: "Porto" }
+      },
+      { type: "cancel_flow" }
+    ]);
+    expect(socket.closed).toBe(false);
+  });
+
+  it("sends cancellation after the run request when cancelled before connecting", () => {
+    const socket = new MockSocket();
+    const callbacks = handlers();
+    const connection = new FlowClient(() => socket, 30).start(
+      "collect",
+      { team_name: "Porto" },
+      callbacks
+    );
+    connection.cancel();
+    socket.open();
+
+    expect(socket.sent.map((message) => JSON.parse(message).type)).toEqual([
+      "run_flow",
+      "cancel_flow"
+    ]);
+  });
+
   it("reports an inactivity timeout and a lost connection distinctly", () => {
     vi.useFakeTimers();
     const timeoutSocket = new MockSocket();

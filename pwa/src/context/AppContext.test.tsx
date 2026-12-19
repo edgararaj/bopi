@@ -61,7 +61,7 @@ describe("application flow state", () => {
         sockets.push(this);
       }
     });
-    render(
+    const view = render(
       <AppProvider>
         <MemoryRouter
           initialEntries={["/"]}
@@ -113,14 +113,15 @@ describe("application flow state", () => {
     expect(sockets).toHaveLength(1);
     expect(screen.getByTestId("flow-links")).toHaveTextContent("Canal 1,Canal 2");
 
+    fireEvent.click(screen.getByRole("button", { name: "Play selected stream" }));
+    expect(sockets).toHaveLength(2);
+    expect(JSON.parse(sockets[0].sent[1])).toEqual({ type: "cancel_flow" });
     act(() => sockets[0].message({
       type: "flow_terminated",
       execution_id: "exec-1",
-      status: "completed"
+      status: "cancelled"
     }));
-    expect(screen.getByTestId("flow-status")).toHaveTextContent("completed");
-    fireEvent.click(screen.getByRole("button", { name: "Play selected stream" }));
-    expect(sockets).toHaveLength(2);
+    expect(screen.getByTestId("flow-status")).toHaveTextContent("cancelled");
     act(() => sockets[1].open());
     expect(JSON.parse(sockets[1].sent[0])).toEqual({
       type: "run_flow",
@@ -133,5 +134,22 @@ describe("application flow state", () => {
     });
     expect(screen.getByTestId("playback-status")).toHaveTextContent("connecting");
     expect(screen.getByTestId("flow-links")).toHaveTextContent("Canal 1,Canal 2");
+
+    view.unmount();
+    render(
+      <AppProvider>
+        <MemoryRouter
+          initialEntries={["/team/Porto"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
+          <Routes>
+            <Route path="/" element={<Landing />} />
+            <Route path="/team/:teamName" element={<Team />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(screen.getByTestId("flow-links")).toHaveTextContent("Canal 1,Canal 2");
+    expect(sockets).toHaveLength(2);
   });
 });

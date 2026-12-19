@@ -86,6 +86,7 @@ async def run_flow_websocket(websocket: WebSocket):
     await websocket.accept()
     manager = None
     execution_id = None
+    cancellation_task: asyncio.Task | None = None
     try:
         request = await websocket.receive_json()
         header_token = websocket.headers.get("authorization")
@@ -127,7 +128,11 @@ async def run_flow_websocket(websocket: WebSocket):
 
         manager = get_manager()
         event_queue: asyncio.Queue = asyncio.Queue()
-        state = manager.submit(flow_name, arguments, event_queue=event_queue)
+        state = await manager.submit_replacing(
+            flow_name,
+            arguments,
+            event_queue=event_queue,
+        )
         execution_id = state.id
         if not await _send_websocket_json(websocket, {
             "type": "flow_accepted",
@@ -138,8 +143,35 @@ async def run_flow_websocket(websocket: WebSocket):
         }):
             return
 
+        async def watch_cancellation():
+            while True:
+                try:
+                    message = await websocket.receive_json()
+                except WebSocketDisconnect:
+                    return False
+                if isinstance(message, dict) and message.get("type") == "cancel_flow":
+                    await manager.cancel(execution_id)
+                    return True
+
+        cancellation_task = asyncio.create_task(watch_cancellation())
         while True:
-            event = await event_queue.get()
+            event_task = asyncio.create_task(event_queue.get())
+            wait_tasks = {event_task}
+            if cancellation_task:
+                wait_tasks.add(cancellation_task)
+            done, _ = await asyncio.wait(
+                wait_tasks,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if cancellation_task and cancellation_task in done:
+                if not cancellation_task.result():
+                    event_task.cancel()
+                    await asyncio.gather(event_task, return_exceptions=True)
+                    return
+                cancellation_task = None
+            if event_task not in done:
+                continue
+            event = event_task.result()
             if not await _send_websocket_json(websocket, event):
                 return
             if event["type"] == "flow_terminated":
@@ -160,6 +192,9 @@ async def run_flow_websocket(websocket: WebSocket):
         await _send_websocket_json(websocket, {"type": "error", "message": str(exc)})
         await _close_websocket(websocket, code=4409)
     finally:
+        if cancellation_task and not cancellation_task.done():
+            cancellation_task.cancel()
+            await asyncio.gather(cancellation_task, return_exceptions=True)
         if execution_id and manager:
             manager.detach_event_emitter(execution_id)
 

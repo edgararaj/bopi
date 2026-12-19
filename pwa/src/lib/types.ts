@@ -6,6 +6,7 @@ export type FlowStatus =
   | "completed"
   | "failed"
   | "interrupted"
+  | "cancelled"
   | "timed_out";
 
 export interface StreamLink {

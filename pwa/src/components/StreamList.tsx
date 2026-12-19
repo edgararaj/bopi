@@ -4,12 +4,10 @@ import { FlowStatus } from "./FlowStatus";
 
 export function StreamList({
   run,
-  canStart,
   onSearch,
   onPlay
 }: {
   run?: FlowRun;
-  canStart: boolean;
   onSearch: () => void;
   onPlay: (link: StreamLink) => void;
 }) {
@@ -22,8 +20,8 @@ export function StreamList({
           <div className="section-kicker"><span className="kicker-line" /> STREAM FINDER</div>
           <h2>Available streams</h2>
         </div>
-        <button className="secondary-button search-again" type="button" onClick={onSearch} disabled={!canStart}>
-          <RefreshCw size={15} /> {run?.status === "failed" || run?.status === "interrupted" || run?.status === "timed_out" ? "Try again" : "Search again"}
+        <button className="secondary-button search-again" type="button" onClick={onSearch}>
+          <RefreshCw size={15} /> {run ? "Try again" : "Find streams"}
         </button>
       </div>
 
@@ -38,8 +36,7 @@ export function StreamList({
                 className="stream-button"
                 key={`${link.playFlow}:${link.matchLink}:${link.videoLink}:${link.name}`}
                 onClick={() => onPlay(link)}
-                disabled={!canStart}
-                title={!canStart ? "Wait for the current browser flow to finish" : `Play ${link.name}`}
+                title={`Play ${link.name}`}
               >
                 <span className="stream-icon"><CirclePlay size={19} /></span>
                 <span className="stream-name">{link.name}</span>

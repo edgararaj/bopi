@@ -9,14 +9,16 @@ import { useState } from "react";
 
 export function TeamPage() {
   const { teamName = "" } = useParams();
-  const { teams, getRun, startDiscovery, startPlayback, anyFlowRunning } = useAppContext();
+  const { teams, getRun, startDiscovery, startPlayback, cancelActiveFlow } = useAppContext();
   const navigate = useNavigate();
   const [playbackNotice, setPlaybackNotice] = useState("");
   const { match, status: matchStatus } = useMatchInformation(teamName);
   const discoveryRun = getRun("collect", teamName);
   const playbackRun = getRun("play", teamName);
   const isSaved = teams.some((team) => team.toLocaleLowerCase() === teamName.toLocaleLowerCase());
-  const canStart = !anyFlowRunning;
+  const discoveryRunning = discoveryRun?.status === "running" || discoveryRun?.status === "connecting";
+  const playbackRunning = playbackRun?.status === "running" || playbackRun?.status === "connecting";
+  const searchLabel = discoveryRun ? "Try again" : "Find streams";
 
   if (!teamName || !isSaved) {
     return (
@@ -52,10 +54,8 @@ export function TeamPage() {
           <MatchInformation teamName={teamName} match={match} status={matchStatus} />
           <StreamList
             run={discoveryRun}
-            canStart={canStart}
-            onSearch={() => { setPlaybackNotice(""); startDiscovery(teamName); }}
+            onSearch={() => { setPlaybackNotice(""); startDiscovery(teamName, true); }}
             onPlay={(link) => {
-              if (!canStart) return;
               setPlaybackNotice(`Launching ${link.name} through the automation browser…`);
               startPlayback(teamName, link);
             }}
@@ -77,19 +77,28 @@ export function TeamPage() {
                   ? "Search finished. You can play a discovered stream or run another search."
                   : "Search the configured sources for channels carrying this team's match."}
             </p>
-            <button className="primary-button full-button" type="button" disabled={!canStart} onClick={() => startDiscovery(teamName)}>
-              <Radio size={16} /> {discoveryRun?.status === "running" || discoveryRun?.status === "connecting" ? "Searching…" : "Find streams"}
+            <button className="primary-button full-button" type="button" onClick={() => startDiscovery(teamName, true)}>
+              <Radio size={16} /> {searchLabel}
             </button>
-            {!canStart && <p className="form-help">The browser can run one flow at a time.</p>}
+            {discoveryRunning && (
+              <button className="secondary-button full-button" type="button" onClick={cancelActiveFlow}>
+                Cancel search
+              </button>
+            )}
           </section>
 
           <section className="playback-card">
             <div className="section-kicker"><span className="kicker-line" /> PLAYBACK</div>
             {playbackRun ? (
               <>
-                <div className="playback-title"><span className="playback-pulse" /><strong>{playbackRun.status === "running" || playbackRun.status === "connecting" ? "Starting playback" : playbackRun.status === "completed" ? "Playback flow completed" : playbackRun.status === "failed" ? "Playback failed" : playbackRun.status === "timed_out" ? "Playback timed out" : "Playback interrupted"}</strong></div>
+                <div className="playback-title"><span className="playback-pulse" /><strong>{playbackRun.status === "running" || playbackRun.status === "connecting" ? "Starting playback" : playbackRun.status === "completed" ? "Playback flow completed" : playbackRun.status === "failed" ? "Playback failed" : playbackRun.status === "cancelled" ? "Playback cancelled" : playbackRun.status === "timed_out" ? "Playback timed out" : "Playback interrupted"}</strong></div>
                 <FlowStatus run={playbackRun} />
                 {playbackRun.error && <p className="playback-error">{playbackRun.error}</p>}
+                {playbackRunning && (
+                  <button className="secondary-button full-button" type="button" onClick={cancelActiveFlow}>
+                    Cancel playback
+                  </button>
+                )}
               </>
             ) : playbackNotice ? (
               <p className="playback-notice"><span className="playback-pulse" />{playbackNotice}</p>

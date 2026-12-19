@@ -46,6 +46,10 @@ npm install
 connects to port 8000 on the hostname used to open the app; for example, opening
 `http://raspi.local:8080` connects to `http://raspi.local:8000`. Set
 `VITE_BACKEND_URL` in `pwa/.env` only if the backend uses another host or port.
+Discovered streams are cached per team in the browser until `Try again` is
+pressed. Starting discovery or playback for another team/stream cancels the
+currently active browser flow; active flows can also be cancelled from the
+team page.
 
 Open `http://<pwa-host>:8080`. `serve.py` serves only the generated static files
 and falls back to `index.html` for React Router routes, so direct navigation and

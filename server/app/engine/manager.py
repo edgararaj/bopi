@@ -25,6 +25,7 @@ class ExecutionManager:
         self.cancel_events: dict[str, asyncio.Event] = {}
         self.event_emitters: dict[str, ExecutionEventEmitter] = {}
         self.browser = BrowserManager()
+        self._replacement_lock = asyncio.Lock()
         LOG_DIRECTORY.mkdir(parents=True, exist_ok=True)
         TRACE_DIRECTORY.mkdir(parents=True, exist_ok=True)
 
@@ -70,6 +71,32 @@ class ExecutionManager:
         task = asyncio.create_task(self._run(execution_id, resolved, emitter))
         self.tasks[execution_id] = task
         return state
+
+    async def submit_replacing(
+        self,
+        flow_name: str,
+        parameters: dict[str, str],
+        event_queue: asyncio.Queue | None = None,
+    ) -> ExecutionState:
+        async with self._replacement_lock:
+            flow = load_flow(flow_name)
+            substitute_flow(flow, parameters)
+            active_tasks = [
+                (execution_id, task)
+                for execution_id, task in self.tasks.items()
+                if task and not task.done()
+            ]
+            for execution_id, task in active_tasks:
+                self.cancel_events[execution_id].set()
+                task.cancel()
+            if active_tasks:
+                await asyncio.gather(
+                    *(task for _, task in active_tasks),
+                    return_exceptions=True,
+                )
+                for execution_id, _ in active_tasks:
+                    await self._finish_unstarted_cancellation(execution_id)
+            return self.submit(flow_name, parameters, event_queue)
 
     async def _run(self, execution_id: str, flow, emitter: ExecutionEventEmitter) -> None:
         state = self.executions[execution_id]
@@ -170,7 +197,22 @@ class ExecutionManager:
             return False
         event.set()
         task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await self._finish_unstarted_cancellation(execution_id)
         return True
+
+    async def _finish_unstarted_cancellation(self, execution_id: str) -> None:
+        state = self.executions[execution_id]
+        if state.finished_at is not None:
+            return
+        state.status = "cancelled"
+        state.finished_at = utcnow()
+        state.failure_reason = "cancelled by user"
+        self.log(execution_id, "execution cancelled before it started")
+        await self.event_emitters[execution_id].emit_termination(
+            state.status,
+            state.failure_reason,
+        )
 
     def detach_event_emitter(self, execution_id: str) -> None:
         emitter = self.event_emitters.get(execution_id)

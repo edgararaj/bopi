@@ -15,7 +15,7 @@ export interface FlowEvent {
 export interface FlowHandlers {
   onAccepted: (executionId: string) => void;
   onActionOutput: (event: FlowEvent) => void;
-  onTerminated: (status: "completed" | "failed" | "interrupted", error?: string) => void;
+  onTerminated: (status: "completed" | "failed" | "interrupted" | "cancelled", error?: string) => void;
   onError: (message: string) => void;
   onDisconnected: () => void;
   onTimeout: () => void;
@@ -35,6 +35,7 @@ export type FlowSocketFactory = (url: string) => FlowSocket;
 
 export interface FlowConnection {
   close: () => void;
+  cancel: () => void;
 }
 
 const createSocket: FlowSocketFactory = (url) => new WebSocket(url);
@@ -51,11 +52,12 @@ export class FlowClient {
       socket = this.socketFactory(getWebSocketUrl());
     } catch (error) {
       handlers.onError(error instanceof Error ? error.message : "Unable to connect to the backend.");
-      return { close: () => undefined };
+      return { close: () => undefined, cancel: () => undefined };
     }
 
     let executionId: string | undefined;
     let terminal = false;
+    let cancelRequested = false;
     let timeout: ReturnType<typeof setTimeout>;
 
     const clearInactivityTimer = () => clearTimeout(timeout);
@@ -85,6 +87,9 @@ export class FlowClient {
           arguments: arguments_,
           ...(apiToken ? { token: apiToken } : {})
         }));
+        if (cancelRequested) {
+          socket.send(JSON.stringify({ type: "cancel_flow" }));
+        }
       } catch {
         fail("The flow request could not be sent to the backend.");
       }
@@ -125,7 +130,9 @@ export class FlowClient {
           ? "completed"
           : event.status === "failed"
             ? "failed"
-            : "interrupted";
+            : event.status === "cancelled"
+              ? "cancelled"
+              : "interrupted";
         handlers.onTerminated(status, event.error);
         socket.close();
       }
@@ -150,6 +157,17 @@ export class FlowClient {
         terminal = true;
         clearInactivityTimer();
         socket.close();
+      },
+      cancel: () => {
+        if (terminal || cancelRequested) return;
+        cancelRequested = true;
+        if (socket.readyState === 1) {
+          try {
+            socket.send(JSON.stringify({ type: "cancel_flow" }));
+          } catch {
+            fail("The flow cancellation request could not be sent.");
+          }
+        }
       }
     };
   }
