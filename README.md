@@ -29,6 +29,56 @@ To stop the service:
 ./.scripts/stop.sh
 ```
 
+## Team-based PWA
+
+The static Matchday PWA lives in `pwa/`; it submits the existing `collect` and
+`play` flows to this server and does not run browser automation itself. Install
+Node.js 20 or newer and npm, then configure the frontend:
+
+```bash
+cd pwa
+cp .env.example .env
+npm install
+./start.sh
+```
+
+`start.sh` rebuilds the static app and then serves it on port 8080. By default,
+the PWA connects to port 8000 on the hostname used to open the app; for example,
+opening `http://raspi:8080` connects to `http://raspi:8000`. Set
+`VITE_BACKEND_URL` in `pwa/.env` only if the backend uses another host or port;
+because this is a build-time setting, restart the PWA script after changing it.
+
+Open `http://<pwa-host>:8080`. `serve.py` serves only the generated static files
+and falls back to `index.html` for React Router routes, so direct navigation and
+refresh work. The PWA can also be hosted by Nginx or Caddy with an SPA fallback
+to `index.html`; no Node production server is used.
+
+For a browser on another device, use the backend machine's hostname or LAN
+address to open the PWA. Add that exact PWA origin to `FRONTEND_ORIGINS` in the
+backend `.env` and restart the backend. The defaults include `http://raspi:8080`
+and localhost Vite development, preview, and static-server ports.
+
+If `API_AUTH_TOKEN` is configured, set the same value as
+`VITE_BACKEND_TOKEN` before building. Browser WebSockets cannot set an
+Authorization header, so the PWA sends the token in the initial WebSocket
+request; it is included in the static JavaScript bundle and is visible to
+anyone who can access that build. Use this only on a trusted local network. Do
+not publish a token-bearing frontend publicly; use a trusted reverse proxy or
+an authentication design that does not expose a server token in client code.
+
+The PWA persists team names in browser LocalStorage and keeps flow state while
+navigating between its routes. Backend executions cannot currently be resumed
+after a full page reload or browser restart. In that case the existing flow
+continues on the server, but the PWA does not reconnect or submit a duplicate
+automatically. The backend serializes browser access, so the PWA prevents
+starting playback or another search while a flow is running.
+
+Match information comes from ESPN's public, unauthenticated scoreboard API for
+the Portuguese, English, Spanish, Italian, German, and French top leagues and
+the UEFA Champions League. Results refresh every five minutes. Unlisted
+competitions, unavailable data, and no-fixture states are shown as such rather
+than being inferred or fabricated.
+
 ## Define a flow
 
 Flows are YAML files in `flow_definitions/`. The filename without `.yaml` is the

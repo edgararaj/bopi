@@ -11,6 +11,16 @@ def _bool(name: str, default: bool = False) -> bool:
 
 
 API_AUTH_TOKEN = os.getenv("API_AUTH_TOKEN", "").strip()
+FRONTEND_ORIGINS = {
+    item.strip()
+    for item in os.getenv(
+        "FRONTEND_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:4173,http://127.0.0.1:4173,"
+        "http://localhost:8080,http://127.0.0.1:8080,http://raspi:8080",
+    ).split(",")
+    if item.strip()
+}
 SERVER_HOST = os.getenv("SERVER_HOST", "0.0.0.0")
 SERVER_PORT = _int("SERVER_PORT", 8000)
 HEADLESS = _bool("HEADLESS", True)

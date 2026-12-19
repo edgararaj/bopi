@@ -4,7 +4,7 @@ from fastapi import APIRouter, Body, HTTPException, Response, WebSocket, WebSock
 
 from app.engine.manager import ExecutionManager
 from app.flows.loader import FlowLoadError, FlowParameterError, list_flows, load_flow
-from app.config import API_AUTH_TOKEN, TRACE_DIRECTORY
+from app.config import API_AUTH_TOKEN, FRONTEND_ORIGINS, TRACE_DIRECTORY
 
 
 router = APIRouter()
@@ -78,15 +78,28 @@ async def run_flow(flow_name: str, parameters: dict[str, str] = Body(default={})
 
 @router.websocket("/ws")
 async def run_flow_websocket(websocket: WebSocket):
-    if API_AUTH_TOKEN and websocket.headers.get("authorization") != f"Bearer {API_AUTH_TOKEN}":
-        await _close_websocket(websocket, code=4401)
+    origin = websocket.headers.get("origin")
+    if origin and "*" not in FRONTEND_ORIGINS and origin not in FRONTEND_ORIGINS:
+        await _close_websocket(websocket, code=4403)
         return
 
     await websocket.accept()
-    manager = get_manager()
+    manager = None
     execution_id = None
     try:
         request = await websocket.receive_json()
+        header_token = websocket.headers.get("authorization")
+        message_token = request.get("token") if isinstance(request, dict) else None
+        if API_AUTH_TOKEN and (
+            header_token != f"Bearer {API_AUTH_TOKEN}" and message_token != API_AUTH_TOKEN
+        ):
+            await _send_websocket_json(websocket, {
+                "type": "error",
+                "message": "unauthorized",
+            })
+            await _close_websocket(websocket, code=4401)
+            return
+
         if not isinstance(request, dict) or request.get("type") != "run_flow":
             await _send_websocket_json(websocket, {
                 "type": "error",
@@ -112,6 +125,7 @@ async def run_flow_websocket(websocket: WebSocket):
             await _close_websocket(websocket, code=4400)
             return
 
+        manager = get_manager()
         event_queue: asyncio.Queue = asyncio.Queue()
         state = manager.submit(flow_name, arguments, event_queue=event_queue)
         execution_id = state.id
@@ -146,7 +160,7 @@ async def run_flow_websocket(websocket: WebSocket):
         await _send_websocket_json(websocket, {"type": "error", "message": str(exc)})
         await _close_websocket(websocket, code=4409)
     finally:
-        if execution_id:
+        if execution_id and manager:
             manager.detach_event_emitter(execution_id)
 
 

@@ -6,15 +6,16 @@ from app.flows.loader import FlowParameterError
 
 
 class FakeWebSocket:
-    def __init__(self, request, *, fail_sends=False):
-        self.headers = {}
+    def __init__(self, request, *, fail_sends=False, headers=None):
+        self.headers = headers or {}
         self.request = request
         self.fail_sends = fail_sends
         self.sent = []
         self.close_codes = []
+        self.accepted = False
 
     async def accept(self):
-        pass
+        self.accepted = True
 
     async def receive_json(self):
         return self.request
@@ -124,5 +125,85 @@ def test_websocket_reports_missing_arguments(monkeypatch):
             "message": "missing required flow arguments: team_name, year",
         }]
         assert websocket.close_codes == [4400]
+
+    asyncio.run(run())
+
+
+def test_websocket_accepts_browser_token_in_first_message(monkeypatch):
+    class FakeManager:
+        def submit(self, flow, arguments, event_queue):
+            event_queue.put_nowait({
+                "type": "flow_terminated",
+                "execution_id": "browser-exec",
+                "status": "completed",
+            })
+            return SimpleNamespace(id="browser-exec")
+
+        def detach_event_emitter(self, _execution_id):
+            pass
+
+    async def run():
+        monkeypatch.setattr(routes, "get_manager", lambda: FakeManager())
+        monkeypatch.setattr(routes, "API_AUTH_TOKEN", "test-token")
+        monkeypatch.setattr(routes, "FRONTEND_ORIGINS", {"http://localhost:5173"})
+        websocket = FakeWebSocket(
+            {
+                "type": "run_flow",
+                "flow": "example",
+                "arguments": {},
+                "token": "test-token",
+            },
+            headers={"origin": "http://localhost:5173"},
+        )
+
+        await routes.run_flow_websocket(websocket)
+
+        assert websocket.accepted
+        assert websocket.sent[0]["type"] == "flow_accepted"
+        assert websocket.close_codes == [1000]
+
+    asyncio.run(run())
+
+
+def test_websocket_rejects_bad_browser_token_before_submitting(monkeypatch):
+    class FakeManager:
+        def submit(self, *_args, **_kwargs):
+            raise AssertionError("unauthorized requests must not submit flows")
+
+    async def run():
+        monkeypatch.setattr(routes, "get_manager", lambda: FakeManager())
+        monkeypatch.setattr(routes, "API_AUTH_TOKEN", "test-token")
+        monkeypatch.setattr(routes, "FRONTEND_ORIGINS", {"http://localhost:5173"})
+        websocket = FakeWebSocket(
+            {
+                "type": "run_flow",
+                "flow": "example",
+                "arguments": {},
+                "token": "wrong-token",
+            },
+            headers={"origin": "http://localhost:5173"},
+        )
+
+        await routes.run_flow_websocket(websocket)
+
+        assert websocket.sent == [{"type": "error", "message": "unauthorized"}]
+        assert websocket.close_codes == [4401]
+
+    asyncio.run(run())
+
+
+def test_websocket_rejects_unconfigured_origin(monkeypatch):
+    async def run():
+        monkeypatch.setattr(routes, "API_AUTH_TOKEN", "")
+        monkeypatch.setattr(routes, "FRONTEND_ORIGINS", {"http://localhost:5173"})
+        websocket = FakeWebSocket(
+            {"type": "run_flow", "flow": "example", "arguments": {}},
+            headers={"origin": "http://untrusted.example"},
+        )
+
+        await routes.run_flow_websocket(websocket)
+
+        assert not websocket.accepted
+        assert websocket.close_codes == [4403]
 
     asyncio.run(run())

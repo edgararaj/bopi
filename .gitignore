@@ -5,3 +5,7 @@ __pycache__/
 data/logs/
 data/traces/
 data/
+pwa/node_modules/
+pwa/dist/
+pwa/.env
+pwa/coverage/

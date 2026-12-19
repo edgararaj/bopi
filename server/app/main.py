@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router, attach_manager
-from app.config import API_AUTH_TOKEN
+from app.config import API_AUTH_TOKEN, FRONTEND_ORIGINS
 from app.engine.manager import ExecutionManager
 
 
@@ -24,7 +25,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-
 @app.middleware("http")
 async def authentication(request: Request, call_next):
     if API_AUTH_TOKEN:
@@ -33,5 +33,12 @@ async def authentication(request: Request, call_next):
             return JSONResponse(status_code=401, content={"detail": "unauthorized"})
     return await call_next(request)
 
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"] if "*" in FRONTEND_ORIGINS else sorted(FRONTEND_ORIGINS),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 app.include_router(router)
