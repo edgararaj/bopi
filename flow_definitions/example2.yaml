@@ -21,9 +21,4 @@ operations:
     method: text
     click: true
 
-  - action: click
-    target: "play"
-
-  - action: unmute
-
-  - action: fullscreen
+  - action: play_video

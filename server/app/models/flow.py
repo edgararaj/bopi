@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class Operation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["open", "find", "click", "type", "fill", "select", "press", "scroll", "unmute", "mute", "fullscreen", "back", "forward", "reload"]
+    action: Literal["open", "find", "click", "type", "fill", "select", "press", "scroll", "unmute", "mute", "fullscreen", "play_video", "back", "forward", "reload"]
     url: str | None = None
     text: str | None = None
     method: Literal["text", "role", "label", "placeholder", "test_id", "css"] = "text"

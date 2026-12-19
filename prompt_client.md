@@ -117,9 +117,7 @@ operations:
   - action: click
     target: "play"
 
-  - action: unmute
-
-  - action: fullscreen
+  - action: play_video
 ```
 
 ### Storage requirements
@@ -279,6 +277,7 @@ Initially support the following operations:
 - `unmute`
 - `mute`
 - `fullscreen`
+- `play_video`
 - `back`
 - `forward`
 - `reload`

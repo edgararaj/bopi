@@ -35,7 +35,7 @@ Flows are YAML files in `flow_definitions/`. The filename without `.yaml` is the
 flow name. Supported actions are:
 
 - `open`, `find`, `click`, `type`, `fill`, `select`
-- `press`, `scroll`, `unmute`, `mute`, `fullscreen`
+- `press`, `scroll`, `unmute`, `mute`, `fullscreen`, `play_video`
 - `back`, `forward`, `reload`
 
 Example:
@@ -57,6 +57,12 @@ operations:
   - action: press
     key: "Enter"
 ```
+
+`play_video` locates a visible HTML video in the page or its frames, then
+attempts playback, unmutes it, and requests native fullscreen. It uses the
+page's own media element and exposed source; it does not extract protected
+streams or bypass DRM. Sites that hide playback in inaccessible players may
+need a site-specific flow.
 
 Template parameters use `{{ parameter_name }}` in any string field. For example:
 

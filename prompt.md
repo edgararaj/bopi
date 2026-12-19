@@ -155,9 +155,7 @@ operations:
   - action: click
     target: "play"
 
-  - action: unmute
-
-  - action: fullscreen
+  - action: play_video
 ```
 
 This must be the primary interface for defining automation workflows.
@@ -195,6 +193,7 @@ Implement the following operations initially:
 | `unmute` | Ensure that video or audio playback is not muted. |
 | `mute` | Ensure that video or audio playback is muted. |
 | `fullscreen` | Enter fullscreen for the relevant content. |
+| `play_video` | Find a visible HTML video and attempt playback, unmute, and native fullscreen. |
 | `back` | Navigate to the previous browser history entry. |
 | `forward` | Navigate to the next browser history entry. |
 | `reload` | Reload the current page. |
@@ -463,7 +462,7 @@ Do not allow infinite retries or endless navigation loops.
 
 ## 8. Media playback operations
 
-Implement `unmute`, `mute` and `fullscreen` as dedicated semantic operations.
+Implement `unmute`, `mute`, `fullscreen` and `play_video` as dedicated semantic operations.
 
 These operations must not depend on visual recognition or simulated mouse input.
 
@@ -482,6 +481,14 @@ Prefer the media element's DOM properties when available.
 If the website uses a custom player, inspect its accessible controls and use Playwright locators to interact with them.
 
 Do not assume that every website uses native HTML video controls.
+
+### 8.4. Play video
+
+The `play_video` operation must search the current page and its frames for a
+visible HTML video element, prefer the largest visible video, and attempt to
+play it with audio enabled in native fullscreen. It may use the media source
+already exposed by the element, but must not extract protected streams, bypass
+DRM, or replace the site's playback with a hidden feed.
 
 ### 8.2. Mute
 

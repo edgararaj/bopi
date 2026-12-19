@@ -135,6 +135,10 @@ class FlowExecutor:
             await self._enter_fullscreen(page)
             return
 
+        if operation.action == "play_video":
+            await self._play_video(page)
+            return
+
         raise OperationFailure(f"unsupported action: {operation.action}")
 
     async def _click_with_navigation(self, locator) -> None:
@@ -168,6 +172,23 @@ class FlowExecutor:
             active = await page.evaluate("() => Boolean(document.fullscreenElement)")
             if not active:
                 raise OperationFailure("fullscreen state could not be verified")
+        elif operation.action == "play_video":
+            playing = False
+            for frame in page.frames:
+                playing = await frame.evaluate(
+                    """() => Array.from(document.querySelectorAll('video')).some(video =>
+                      !video.paused &&
+                      !video.muted &&
+                      video.volume > 0 &&
+                      (document.fullscreenElement === video || video.webkitDisplayingFullscreen)
+                    )"""
+                )
+                if playing:
+                    break
+            if not playing:
+                raise OperationFailure(
+                    "video playback is not active, unmuted, and fullscreen"
+                )
 
     async def _set_media_muted(self, muted: bool) -> None:
         page = await self.manager.ensure_page()
@@ -197,6 +218,69 @@ class FlowExecutor:
                 await candidate.first.click()
                 return
         raise OperationFailure("no native or accessible media mute control was found")
+
+    async def _play_video(self, page) -> None:
+        video = await self._find_video(page)
+        await video.scroll_into_view_if_needed()
+        try:
+            await video.click(timeout=2000)
+        except PlaywrightTimeoutError:
+            self.log("play_video: video click was blocked; trying the media API")
+
+        try:
+            state = await video.evaluate(
+                """async video => {
+                  video.muted = false;
+                  video.volume = Math.max(video.volume, 0.5);
+                  if (video.paused) await video.play();
+                  if (document.fullscreenElement !== video) {
+                    await video.requestFullscreen();
+                  }
+                  return {
+                    playing: !video.paused,
+                    unmuted: !video.muted && video.volume > 0,
+                    fullscreen: document.fullscreenElement === video ||
+                      video.webkitDisplayingFullscreen,
+                  };
+                }"""
+            )
+        except PlaywrightError as exc:
+            raise OperationFailure(f"video playback failed: {exc}") from exc
+
+        if not all(state.values()):
+            raise OperationFailure(
+                "video could not be started unmuted and fullscreen"
+            )
+        self.log("play_video: playing visible video fullscreen with audio")
+
+    async def _find_video(self, page):
+        selected = None
+        selected_score = (-1, False)
+
+        for frame in page.frames:
+            videos = frame.locator("video")
+            for index in range(await videos.count()):
+                video = videos.nth(index)
+                if not await video.is_visible():
+                    continue
+                bounds = await video.bounding_box()
+                if bounds is None:
+                    continue
+                has_source = await video.evaluate(
+                    """video => Boolean(
+                      video.currentSrc ||
+                      video.src ||
+                      video.querySelector('source[src]')
+                    )"""
+                )
+                score = (bounds["width"] * bounds["height"], has_source)
+                if score > selected_score:
+                    selected = video
+                    selected_score = score
+
+        if selected is None:
+            raise OperationFailure("no visible HTML video element was found")
+        return selected
 
     async def _enter_fullscreen(self, page) -> None:
         fullscreen = await page.evaluate("() => Boolean(document.fullscreenElement)")

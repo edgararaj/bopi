@@ -1,6 +1,7 @@
 import asyncio
 from urllib.parse import urlparse
 from playwright.async_api import async_playwright, BrowserContext, Page, Playwright, TimeoutError as PlaywrightTimeoutError
+from pathlib import Path
 
 from app.config import (
     ALLOWED_NAVIGATION_DOMAINS,
@@ -14,6 +15,7 @@ from app.config import (
     USER_AGENT,
     VIEWPORT_HEIGHT,
     VIEWPORT_WIDTH,
+    UBLOCK_EXTENSION_DIR
 )
 
 
@@ -37,6 +39,14 @@ class BrowserManager:
                 )
             self.playwright = await async_playwright().start()
             browser_args = ["--disable-dev-shm-usage", "--no-sandbox"]
+            if UBLOCK_EXTENSION_DIR and (Path(UBLOCK_EXTENSION_DIR) / "manifest.json").is_file():
+                browser_args += [
+                    f"--disable-extensions-except={UBLOCK_EXTENSION_DIR}",
+                    f"--load-extension={UBLOCK_EXTENSION_DIR}",
+                ]
+            else:
+                print(f"Warning: uBlock extension not found at {UBLOCK_EXTENSION_DIR!r}, starting without it")
+
             if BROWSER_PROFILE_NAME:
                 browser_args.append(f"--profile-directory={BROWSER_PROFILE_NAME}")
             self.context = await self.playwright.chromium.launch_persistent_context(

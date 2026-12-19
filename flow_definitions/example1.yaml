@@ -2,16 +2,13 @@ name: example1
 description: Open a website and start video playback.
 operations:
   - action: open
-    url: "https://example.com"
+    url: "https://pirlotv.la"
   - action: find
-    text: "rice"
+    text: "Birming"
     method: text
     click: true
   - action: find
-    text: "burghous"
+    text: "Canal 6"
     method: text
     click: true
-  - action: click
-    target: "play"
-  - action: unmute
-  - action: fullscreen
+  - action: play_video
