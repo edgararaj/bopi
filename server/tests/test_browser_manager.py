@@ -148,3 +148,18 @@ def test_start_cleans_up_if_fullscreen_cannot_be_set(tmp_path: Path, monkeypatch
     assert manager.playwright is None
     assert manager.page is None
     assert not manager._started
+
+
+def test_ensure_page_reinitializes_disconnected_browser():
+    restarted_page = Mock()
+    browser = Mock(is_connected=Mock(return_value=False))
+    manager = browser_manager.BrowserManager()
+    manager._started = True
+    manager.context = Mock(browser=browser)
+    manager.page = Mock(is_closed=Mock(return_value=False))
+    manager.reinitialize = AsyncMock(return_value=restarted_page)
+
+    page = asyncio.run(manager.ensure_page())
+
+    manager.reinitialize.assert_awaited_once_with()
+    assert page is restarted_page

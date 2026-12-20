@@ -26,6 +26,13 @@ class ExecutionManager:
         self.event_emitters: dict[str, ExecutionEventEmitter] = {}
         self.browser = BrowserManager()
         self._replacement_lock = asyncio.Lock()
+        # Execution currently driving the browser, and the context whose tracing
+        # we started for it. Both are reset when the run finishes.
+        self._active_id: str | None = None
+        self._traced_context = None
+        # Runs for every freshly launched browser context (first start and every
+        # restart), so handlers and tracing survive browser recovery.
+        self.browser.on_context_created = self._on_context_created
         LOG_DIRECTORY.mkdir(parents=True, exist_ok=True)
         TRACE_DIRECTORY.mkdir(parents=True, exist_ok=True)
 
@@ -98,19 +105,34 @@ class ExecutionManager:
                     await self._finish_unstarted_cancellation(execution_id)
             return self.submit(flow_name, parameters, event_queue)
 
+    async def _on_context_created(self, context) -> None:
+        await self._install_event_handlers(context)
+        if self._active_id:
+            await self._begin_tracing(context)
+
+    async def _begin_tracing(self, context) -> None:
+        if context is None or context is self._traced_context:
+            return
+        try:
+            await context.tracing.start(screenshots=False, snapshots=True, sources=True)
+            self._traced_context = context
+        except Exception as exc:
+            if self._active_id:
+                self.log(self._active_id, f"tracing could not start: {exc}")
+
     async def _run(self, execution_id: str, flow, emitter: ExecutionEventEmitter) -> None:
         state = self.executions[execution_id]
         state.status = "running"
         state.started_at = utcnow()
         cancel_event = self.cancel_events[execution_id]
         tracing_enabled = TRACE_ALL_EXECUTIONS
+        self._active_id = execution_id
 
         try:
-            await self.browser.start()
-            context = self.browser.context
-            if context:
-                await context.tracing.start(screenshots=False, snapshots=True, sources=True)
-            await self._install_event_handlers(context)
+            # Starts the browser if needed, restarts it if it was closed or is
+            # unresponsive. Handlers and tracing are attached by the context hook.
+            await self.browser.ensure_healthy()
+            await self._begin_tracing(self.browser.context)
             executor = FlowExecutor(
                 self.browser,
                 lambda message: self.log(execution_id, message),
@@ -139,9 +161,9 @@ class ExecutionManager:
             try:
                 await self._update_page_state(state)
                 context = self.browser.context
-                if context:
-                    trace_path = TRACE_DIRECTORY / f"{execution_id}.zip"
+                if context is not None and context is self._traced_context:
                     if tracing_enabled:
+                        trace_path = TRACE_DIRECTORY / f"{execution_id}.zip"
                         await context.tracing.stop(path=str(trace_path))
                     else:
                         await context.tracing.stop()
@@ -150,6 +172,8 @@ class ExecutionManager:
                 if state.status == "running":
                     state.status = "failed"
                     state.failure_reason = str(exc)
+            self._traced_context = None
+            self._active_id = None
             if state.finished_at is None:
                 state.finished_at = utcnow()
             await emitter.emit_termination(state.status, state.failure_reason)

@@ -58,25 +58,30 @@ class FlowExecutor:
 
                     total_attempts += 1
                     status.attempts += 1
+                    # If the browser gets restarted during this attempt, the page
+                    # state is gone and earlier steps have to be replayed.
+                    generation = self.manager.generation
                     try:
                         runtime_operation = self._resolve_runtime_operation(operation)
                         await self._execute_operation(runtime_operation)
                         await self._verify_operation(runtime_operation)
+                        await self.manager.ensure_kiosk_mode()
                     except asyncio.CancelledError:
                         raise
                     except (PlaywrightError, PlaywrightTimeoutError, OperationFailure, RuntimeError) as exc:
                         status.error = str(exc)
                         self.log(f"operation {index}: attempt {retry + 1} failed: {exc}")
-                        await self.manager.ensure_kiosk_mode()
                         if retry >= MAX_OPERATION_RETRIES:
+                            if self._is_closed_browser_error(exc):
+                                await self._recover(operation, exc)
                             raise OperationFailure(str(exc))
                         self.recovery_attempts += 1
-                        await self._recover(operation)
+                        await self._recover(operation, exc)
+                        if self.manager.generation != generation:
+                            await self._replay(flow.operations, index)
                     except Exception:
-                        await self.manager.ensure_kiosk_mode()
                         raise
                     else:
-                        await self.manager.ensure_kiosk_mode()
                         status.status = "completed"
                         state.completed_operations.append(index)
                         self.log(f"operation {index}: completed")
@@ -383,11 +388,61 @@ class FlowExecutor:
                 }"""
             )
 
-    async def _recover(self, operation: Operation) -> None:
-        page = await self.manager.ensure_page()
+    async def _recover(self, operation: Operation, error: Exception | None = None) -> None:
+        """Bring the browser back to a usable state. Never raises (except for
+        cancellation) so a failed recovery just leads to the next retry."""
         try:
-            await self.manager.wait_for_ready(page)
-            await page.bring_to_front()
-            self.log(f"recovery: reconstructed page state for {operation.action}")
+            # Restarts the browser if it is dead, or switches to another open
+            # tab / opens a new one if only the page was closed.
+            page = await self.manager.ensure_healthy()
+            if error is not None and self._is_closed_browser_error(error):
+                self.log(f"recovery: browser or page was closed; restored it for {operation.action}")
+            else:
+                await self.manager.wait_for_ready(page)
+                await page.bring_to_front()
+                self.log(f"recovery: reconstructed page state for {operation.action}")
+            await self.manager.ensure_kiosk_mode()
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
-            self.log(f"recovery: page state inspection failed: {exc}")
+            self.log(f"recovery: failed: {exc}")
+
+    async def _replay(self, operations: list[Operation], index: int) -> None:
+        """After a browser restart the page is blank. Re-run the steps since the
+        last `open` so the failed operation has the state it expects."""
+        if operations[index].action == "open":
+            return
+        start = next(
+            (i for i in range(index - 1, -1, -1) if operations[i].action == "open"),
+            None,
+        )
+        if start is None:
+            return
+        self.log(f"recovery: replaying operations {start}..{index - 1}")
+        for i in range(start, index):
+            replay_op = self._resolve_runtime_operation(operations[i])
+            if replay_op.action == "collect_stream_links":
+                continue
+            try:
+                await self._execute_operation(replay_op)
+                await self._verify_operation(replay_op)
+            except (PlaywrightError, PlaywrightTimeoutError, OperationFailure, RuntimeError) as exc:
+                self.log(f"recovery: replay of operation {i} failed: {exc}")
+                return
+
+    @staticmethod
+    def _is_closed_browser_error(error: Exception) -> bool:
+        message = str(error).casefold()
+        return any(
+            phrase in message
+            for phrase in (
+                "target page, context or browser has been closed",
+                "target closed",
+                "page has been closed",
+                "context has been closed",
+                "browser has been closed",
+                "browser has been disconnected",
+                "has been closed",
+                "connection closed",
+            )
+        )
