@@ -13,7 +13,7 @@ from app.config import (
 )
 from app.models.flow import Flow, Operation
 from app.browser.manager import BrowserManager
-from app.operations.registry import resolve_locator
+from app.operations.registry import LocatorNotFound, resolve_locator
 from app.stream_detection.streaming_link_detector import StreamingLinkDetector
 from app.engine.events import ExecutionEventEmitter
 
@@ -68,6 +68,10 @@ class FlowExecutor:
                         await self.manager.ensure_kiosk_mode()
                     except asyncio.CancelledError:
                         raise
+                    except LocatorNotFound as exc:
+                        status.error = str(exc)
+                        self.log(f"operation {index}: failed: {exc}")
+                        raise OperationFailure(str(exc)) from exc
                     except (PlaywrightError, PlaywrightTimeoutError, OperationFailure, RuntimeError) as exc:
                         status.error = str(exc)
                         self.log(f"operation {index}: attempt {retry + 1} failed: {exc}")

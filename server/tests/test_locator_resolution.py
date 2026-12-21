@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from app.models.flow import Operation
-from app.operations.registry import resolve_locator
+from app.operations.registry import LocatorNotFound, resolve_locator
 
 
 class FakeCandidate:
@@ -52,7 +52,7 @@ class FakePage:
         self.locator = FakeLocator(candidates)
 
     def get_by_text(self, target, exact=False):
-        assert target == "Continue"
+        assert target.casefold() == "continue"
         assert exact is False
         return self.locator
 
@@ -114,3 +114,84 @@ def test_resolution_still_errors_when_all_matches_are_hidden():
 
     with pytest.raises(RuntimeError, match="has no visible match"):
         asyncio.run(resolve_locator(page, Operation(action="click", target="Continue")))
+
+
+def test_find_returns_immediately_when_there_is_no_match():
+    page = FakePage([])
+
+    with pytest.raises(LocatorNotFound, match="find target 'Continue' was not found"):
+        asyncio.run(resolve_locator(page, Operation(action="find", text="Continue")))
+
+
+def test_find_returns_immediately_when_matching_elements_are_hidden():
+    page = FakePage([FakeCandidate(visible=False, text="Continue")])
+
+    with pytest.raises(LocatorNotFound, match="has no visible match"):
+        asyncio.run(resolve_locator(page, Operation(action="find", text="Continue")))
+
+
+class WordMatchLocator:
+    def __init__(self, candidates):
+        self.candidates = candidates
+
+    @property
+    def first(self):
+        return self.candidates[0]
+
+    async def count(self):
+        return len(self.candidates)
+
+    def nth(self, index):
+        return self.candidates[index]
+
+
+class WordMatchPage:
+    viewport_size = {"width": 1000, "height": 700}
+
+    def __init__(self, candidates_by_word):
+        self.candidates_by_word = candidates_by_word
+        self.queries = []
+
+    def get_by_text(self, target, exact=False):
+        self.queries.append(target)
+        candidates = self.candidates_by_word.get(target, [])
+        return WordMatchLocator(candidates)
+
+
+def test_find_matches_team_name_against_a_whole_shared_word():
+    porto_candidate = FakeCandidate(text="FC Porto")
+    page = WordMatchPage({"porto": [porto_candidate]})
+
+    selected = asyncio.run(
+        resolve_locator(page, Operation(action="find", text="ABC Porto"))
+    )
+
+    assert selected is porto_candidate
+    assert "ABC Porto" in page.queries
+    assert "porto" in page.queries
+
+
+def test_find_ignores_club_prefix_when_matching_team_name():
+    coimbra_candidate = FakeCandidate(text="Coimbra")
+    page = WordMatchPage({"coimbra": [coimbra_candidate]})
+
+    selected = asyncio.run(
+        resolve_locator(page, Operation(action="find", text="FC Coimbra"))
+    )
+
+    assert selected is coimbra_candidate
+
+
+def test_find_uses_visible_word_match_when_full_phrase_match_is_hidden():
+    porto_candidate = FakeCandidate(text="FC Porto")
+    hidden_full_match = FakeCandidate(visible=False, text="ABC Porto")
+    page = WordMatchPage({
+        "ABC Porto": [hidden_full_match],
+        "porto": [porto_candidate],
+    })
+
+    selected = asyncio.run(
+        resolve_locator(page, Operation(action="find", text="ABC Porto"))
+    )
+
+    assert selected is porto_candidate

@@ -93,6 +93,10 @@ flow name. Supported actions are:
 - `collect_stream_links`
 - `back`, `forward`, `reload`
 
+`find` checks the current page immediately. If its text or locator has no visible
+match, the operation fails without waiting for the action timeout or retrying;
+use `open` or other flow steps first if the page needs time to load.
+
 Example:
 
 ```yaml
