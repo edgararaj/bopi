@@ -1,5 +1,6 @@
-import { CalendarDays, CircleDot, Radio } from "lucide-react";
+import { CalendarDays, CircleDot } from "lucide-react";
 import type { MatchInformation as MatchInfo } from "../lib/types";
+import { TeamCrest } from "./TeamCrest";
 
 export function MatchInformation({
   teamName,
@@ -10,46 +11,54 @@ export function MatchInformation({
   match: MatchInfo | null;
   status: "loading" | "available" | "none" | "unavailable";
 }) {
+  if (status !== "available" || !match) {
+    return (
+      <section className="bp-hero bp-hero-empty">
+        <TeamCrest name={teamName} size={52} />
+        <strong>{teamName}</strong>
+        {status === "loading" && <p className="bp-message-inline"><span className="bp-pulse" /> Checking today's fixtures…</p>}
+        {status === "unavailable" && <p className="bp-message-inline"><CircleDot size={16} /> Match information is temporarily unavailable.</p>}
+        {status === "none" && <p className="bp-message-inline"><CalendarDays size={16} /> No current fixture found for {teamName}.</p>}
+      </section>
+    );
+  }
+
+  const live = match.status === "live";
+  const scheduled = match.status === "scheduled";
+  const startLabel = scheduled && match.startTime && !Number.isNaN(new Date(match.startTime).getTime())
+    ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(match.startTime))
+    : "Upcoming";
+
   return (
-    <section className="match-card">
-      <div className="section-kicker"><span className="kicker-line" /> MATCH CENTER</div>
-      {status === "loading" && (
-        <div className="match-placeholder"><span className="pulse-dot" /> Checking today's fixtures for {teamName}…</div>
-      )}
-      {status === "unavailable" && (
-        <div className="match-placeholder">
-          <CircleDot size={18} /> Match information is temporarily unavailable.
+    <section className="bp-hero">
+      <span className="bp-chip"><span className="bp-dot" />{match.competition || "Football"}</span>
+      <div className="bp-hero-row">
+        <div className="bp-team bp-team-stacked">
+          <TeamCrest name={match.homeTeam} size={56} />
+          <strong>{match.homeTeam}</strong>
         </div>
-      )}
-      {status === "none" && (
-        <div className="match-placeholder">
-          <CalendarDays size={18} /> No current fixture found for {teamName}.
-        </div>
-      )}
-      {status === "available" && match && (
-        <>
-          <div className="match-meta">
-            <span>{match.competition || "Football"}</span>
-            {match.status === "live"
-              ? <span className="live-tag"><Radio size={12} /> LIVE{match.elapsedTime ? ` · ${match.elapsedTime}` : ""}</span>
-              : <span className={`match-state state-${match.status}`}>
-                  {match.status === "scheduled" && match.startTime
-                    ? new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(match.startTime))
-                    : match.status === "finished" ? "Full time" : "Match"}
-                </span>}
-          </div>
-          <div className="scoreboard">
-            <strong>{match.homeTeam}</strong>
-            <div className="score">
+        <div className="bp-hero-score" aria-label={scheduled ? "Not started" : `${match.homeScore ?? 0} to ${match.awayScore ?? 0}`}>
+          {scheduled ? (
+            <span className="bp-hero-vs">vs</span>
+          ) : (
+            <>
               <span>{match.homeScore ?? "–"}</span>
-              <i>:</i>
+              <i>-</i>
               <span>{match.awayScore ?? "–"}</span>
-            </div>
-            <strong>{match.awayTeam}</strong>
-          </div>
-        </>
-      )}
-      <p className="provider-note">Live and scheduled fixtures · ESPN public scoreboard</p>
+            </>
+          )}
+        </div>
+        <div className="bp-team bp-team-stacked">
+          <TeamCrest name={match.awayTeam} size={56} />
+          <strong>{match.awayTeam}</strong>
+        </div>
+      </div>
+      <span className={`bp-badge ${live ? "bp-badge-live" : ""}`}>
+        {live && <span className="bp-dot" />}
+        {live
+          ? `${match.elapsedTime ? `${match.elapsedTime} ` : ""}LIVE`
+          : scheduled ? `Kickoff ${startLabel}` : match.status === "finished" ? "Full time" : "Match"}
+      </span>
     </section>
   );
 }

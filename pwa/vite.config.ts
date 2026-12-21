@@ -7,23 +7,20 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg"],
+      includeAssets: ["favicon.svg", "apple-touch-icon.png"],
       manifest: {
-        name: "Matchday",
-        short_name: "Matchday",
-        description: "Find streams for your saved football teams.",
-        theme_color: "#101a18",
-        background_color: "#101a18",
+        name: "BOPI",
+        short_name: "BOPI",
+        description: "Remote controller for BOPI server",
+        theme_color: "#0c0b0a",
+        background_color: "#0c0b0a",
         display: "standalone",
-        start_url: "/",
         icons: [
-          {
-            src: "/favicon.svg",
-            sizes: "any",
-            type: "image/svg+xml",
-            purpose: "any maskable"
-          }
-        ]
+          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+        ],
+        start_url: "/",
       },
       workbox: {
         navigateFallback: "index.html",

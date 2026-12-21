@@ -19,7 +19,7 @@ export function useLiveGames() {
       controller = currentController;
       const currentRequestId = ++requestId;
       try {
-        const result = await matchInformationProvider.findLiveGames(currentController.signal);
+        const result = await matchInformationProvider.findTodayGames(currentController.signal);
         if (!active || currentRequestId !== requestId) return;
         setGames(result);
         setStatus(result.length ? "available" : "none");

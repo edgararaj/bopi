@@ -3,6 +3,8 @@ import type { MatchInformation } from "./types";
 export interface MatchInformationProvider {
   findMatch(teamName: string, signal?: AbortSignal): Promise<MatchInformation | null>;
   findLiveGames(signal?: AbortSignal): Promise<MatchInformation[]>;
+  /** Live matches plus matches still to be played today (local time), sorted by kickoff. */
+  findTodayGames(signal?: AbortSignal): Promise<MatchInformation[]>;
 }
 
 interface EspnTeam {
@@ -88,13 +90,60 @@ function matchFromEvent(event: EspnEvent, teamName?: string): MatchInformation |
   };
 }
 
+function isSameLocalDay(startTime: string | undefined, now: Date): boolean {
+  if (!startTime) return false;
+  const date = new Date(startTime);
+  return !Number.isNaN(date.getTime()) && date.toDateString() === now.toDateString();
+}
+
+function byKickoff(a: MatchInformation, b: MatchInformation): number {
+  return new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime();
+}
+
+function uniqueGames(events: EspnEvent[], keep: (match: MatchInformation) => boolean): MatchInformation[] {
+  const games = new Map<string, MatchInformation>();
+  for (const event of events) {
+    const match = matchFromEvent(event);
+    if (!match || !keep(match)) continue;
+    const key = match.eventId || [
+      match.homeTeam,
+      match.awayTeam,
+      match.startTime || ""
+    ].join("|");
+    games.set(key, match);
+  }
+  return [...games.values()].sort(byKickoff);
+}
+
+function espnDate(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}${month}${day}`;
+}
+
+/**
+ * ESPN's default scoreboard follows US dates, so around local midnight it can still hold
+ * "yesterday". Its date filter only accepts one day per request (ranges return HTTP 400),
+ * so this lists the single days to ask for: yesterday and today, plus tomorrow west of UTC.
+ */
+function scoreboardDays(now: Date): string[] {
+  const day = (offset: number) => espnDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
+  return now.getTimezoneOffset() > 0 ? [day(-1), day(0), day(1)] : [day(-1), day(0)];
+}
+
 async function scoreboardEvents(
   fetcher: ScoreboardFetch,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  days?: string[]
 ): Promise<EspnEvent[]> {
+  const urls = LEAGUES.flatMap((league) =>
+    (days ?? [undefined]).map((day) =>
+      `${ESPN_BASE}/${league}/scoreboard${day ? `?dates=${day}` : ""}`
+    )
+  );
   const responses = await Promise.allSettled(
-    LEAGUES.map(async (league) => {
-      const response = await fetcher(`${ESPN_BASE}/${league}/scoreboard`, { signal });
+    urls.map(async (url) => {
+      const response = await fetcher(url, { signal });
       if (!response.ok) {
         throw new Error(`Match provider returned HTTP ${response.status}.`);
       }
@@ -128,19 +177,14 @@ export function createEspnMatchProvider(fetcher: ScoreboardFetch = fetch): Match
     },
     async findLiveGames(signal) {
       const events = await scoreboardEvents(fetcher, signal);
-      const games = new Map<string, MatchInformation>();
-      for (const event of events) {
-        const match = matchFromEvent(event);
-        if (!match || match.status !== "live") continue;
-        const key = match.eventId || [
-          match.homeTeam,
-          match.awayTeam,
-          match.startTime || ""
-        ].join("|");
-        games.set(key, match);
-      }
-      return [...games.values()].sort((a, b) =>
-        new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime()
+      return uniqueGames(events, (match) => match.status === "live");
+    },
+    async findTodayGames(signal) {
+      const now = new Date();
+      const events = await scoreboardEvents(fetcher, signal, scoreboardDays(now));
+      return uniqueGames(events, (match) =>
+        match.status === "live" ||
+        (match.status === "scheduled" && isSameLocalDay(match.startTime, now))
       );
     }
   };

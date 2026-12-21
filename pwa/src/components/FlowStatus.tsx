@@ -1,22 +1,32 @@
 import { AlertCircle, CheckCircle2, Clock3, LoaderCircle, WifiOff } from "lucide-react";
 import type { FlowRun } from "../lib/types";
 
-const labels = {
-  connecting: "Connecting to automation",
+const discoveryLabels = {
+  connecting: "Connecting to the automation server",
   running: "Searching for streams",
-  completed: "Stream discovery completed",
-  failed: "Flow failed",
-  interrupted: "Connection to the server was lost",
-  cancelled: "Flow cancelled",
-  timed_out: "No response before timeout"
+  completed: "Search finished",
+  failed: "Search failed",
+  interrupted: "Lost connection to the server",
+  cancelled: "Search cancelled",
+  timed_out: "The server didn't respond in time"
 } satisfies Record<FlowRun["status"], string>;
 
-export function FlowStatus({ run }: { run?: FlowRun }) {
-  if (!run) {
-    return <p className="status-line status-idle"><Clock3 size={16} /> Search has not started</p>;
-  }
+const playbackLabels = {
+  connecting: "Connecting to the automation server",
+  running: "Starting playback",
+  completed: "Playback started",
+  failed: "Playback failed",
+  interrupted: "Lost connection to the server",
+  cancelled: "Playback cancelled",
+  timed_out: "The server didn't respond in time"
+} satisfies Record<FlowRun["status"], string>;
 
-  const Icon = run.status === "connecting" || run.status === "running"
+export function FlowStatus({ run, kind = "discovery" }: { run?: FlowRun; kind?: "discovery" | "playback" }) {
+  if (!run) return null;
+
+  const labels = kind === "playback" ? playbackLabels : discoveryLabels;
+  const busy = run.status === "connecting" || run.status === "running";
+  const Icon = busy
     ? LoaderCircle
     : run.status === "completed"
       ? CheckCircle2
@@ -27,10 +37,10 @@ export function FlowStatus({ run }: { run?: FlowRun }) {
           : Clock3;
 
   return (
-    <div className={`status-line status-${run.status}`}>
-      <Icon size={16} className={run.status === "running" || run.status === "connecting" ? "spin" : ""} />
+    <div className={`bp-status bp-status-${run.status}`} role="status">
+      <Icon size={16} className={busy ? "bp-spin" : ""} />
       <span>{labels[run.status]}</span>
-      {run.error && <span className="status-error">· {run.error}</span>}
+      {run.error && <span className="bp-status-error">· {run.error}</span>}
     </div>
   );
 }
